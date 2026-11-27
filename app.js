@@ -64,14 +64,17 @@ const MUNICIPIOS_AM = [
 ];
 
 // Cole aqui a chave gratuita obtida em https://firms.modaps.eosdis.nasa.gov/api/map_key/
-const FIRMS_MAP_KEY = "94eaf38e4bcc88956595e63c67169992";
+const FIRMS_MAP_KEY = "SUA_MAP_KEY_AQUI";
 const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
 const TAMANHO_LOTE = 20;
 
-const CACHE_KEY = "alerta_fumaca_am_cache_v10";
+const CACHE_KEY = "alerta_fumaca_am_cache_v14";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
+const inputBusca = document.getElementById("busca-municipio");
+const btnLimparBusca = document.getElementById("btn-limpar-busca");
+const listaSugestoes = document.getElementById("sugestoes-municipio");
 const selectMunicipio = document.getElementById("municipio-select");
 const btnAtualizar = document.getElementById("btn-atualizar");
 const btnWhatsapp = document.getElementById("btn-whatsapp");
@@ -236,13 +239,105 @@ function popularSelect() {
   });
 }
 
+function normalizarTexto(texto) {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function atualizarSugestoesBusca() {
+  const termo = normalizarTexto(inputBusca.value);
+  btnLimparBusca.classList.toggle("hidden", inputBusca.value.length === 0);
+
+  if (!termo) {
+    listaSugestoes.classList.add("hidden");
+    listaSugestoes.innerHTML = "";
+    return;
+  }
+
+  const encontrados = MUNICIPIOS_AM.filter((m) =>
+    normalizarTexto(m.nome).includes(termo)
+  ).slice(0, 8);
+
+  if (encontrados.length === 0) {
+    listaSugestoes.innerHTML = `<div class="sugestao-item">Nenhum município encontrado</div>`;
+    listaSugestoes.classList.remove("hidden");
+    return;
+  }
+
+  listaSugestoes.innerHTML = encontrados
+    .map((m) => {
+      const dado = leiturasPorMunicipio[m.nome];
+      const badge = dado ? `<span>${dado.pm25} µg/m³</span>` : `<span>AM</span>`;
+      return `
+        <button type="button" class="sugestao-item" data-nome="${m.nome}">
+          <strong>${m.nome}</strong>
+          ${badge}
+        </button>
+      `;
+    })
+    .join("");
+
+  listaSugestoes.classList.remove("hidden");
+
+  listaSugestoes.querySelectorAll(".sugestao-item[data-nome]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selecionarMunicipio(btn.dataset.nome);
+      inputBusca.value = btn.dataset.nome;
+      listaSugestoes.classList.add("hidden");
+    });
+  });
+}
+
+function selecionarMunicipio(nome) {
+  if (!nome) return;
+  municipioSelecionadoNome = nome;
+  selectMunicipio.value = nome;
+  renderizarPainelPrincipal();
+}
+
+function calcularPosicaoEscalaPercentual(pm25) {
+  const v = Math.max(0, Number(pm25) || 0);
+  if (v <= 15) return Math.min(20, (v / 15) * 20);
+  if (v <= 35) return 20 + ((v - 15) / 20) * 20;
+  if (v <= 55) return 40 + ((v - 35) / 20) * 20;
+  if (v <= 150) return 60 + ((v - 55) / 95) * 20;
+  return Math.min(98, 80 + ((v - 150) / 150) * 18);
+}
+
+function descreverMetricasSimples(pm25, pm10, co) {
+  const explicaPm25 =
+    pm25 <= 15
+      ? "Pouquíssimas partículas finas — ar limpo e sem fumaça acumulada."
+      : pm25 <= 35
+      ? "Fumaça fina leve — pode incomodar pessoas alérgicas ou sensíveis."
+      : pm25 <= 55
+      ? "Fumaça fina elevada — pode causar ardor nos olhos, nariz e garganta."
+      : "Fumaça fina alta — risco aumentado de falta de ar e crise respiratória.";
+
+  const explicaPm10 =
+    pm10 <= 50
+      ? "Poeira, poeira de solo e fuligem em nível baixo ou moderado."
+      : "Poeira e fuligem em alta — partículas maiores que irritam as vias aéreas.";
+
+  const explicaCo =
+    co < 400
+      ? "Gás de queima (monóxido de carbono) em nível baixo."
+      : "Gás de queima elevado — sinal frequente de fumaça de queimadas próxima.";
+
+  return { explicaPm25, explicaPm10, explicaCo };
+}
+
 function classificarAr(pm25) {
   if (pm25 <= 15) {
     return {
       classe: "nivel-bom",
       corDot: "bom",
       titulo: "Qualidade Boa",
-      descricao: "Ar limpo e seguro para atividades ao ar livre em todo o município.",
+      resumoSimples: "Ar limpo e seguro para atividades diárias",
+      descricao: "Sem acúmulo relevante de fumaça. Condições favoráveis para circular ao ar livre.",
       cuidados: {
         geral: [
           "Atividades físicas ao ar livre estão liberadas normalmente.",
@@ -254,11 +349,11 @@ function classificarAr(pm25) {
         ],
         respiratorio: [
           "Baixo risco de irritação nas vias aéreas.",
-          "Mantenha a medicação de uso contínuo conforme orientação médica."
+          "Mantenha sua medicação de uso contínuo conforme orientação médica."
         ],
         externo: [
           "Condições normais para trabalho externo.",
-          "Beba água regularmente devido ao calor amazónico."
+          "Beba água com frequência por causa do calor."
         ]
       }
     };
@@ -269,23 +364,24 @@ function classificarAr(pm25) {
       classe: "nivel-moderado",
       corDot: "moderado",
       titulo: "Moderado (Atenção)",
-      descricao: "Presença leve de partículas de fumaça. Pessoas mais sensíveis podem sentir desconforto.",
+      resumoSimples: "Leve fumaça no ar — atenção para sensíveis",
+      descricao: "Partículas começam a aparecer. Pessoas alérgicas ou com sensibilidade podem sentir desconforto.",
       cuidados: {
         geral: [
           "Beba bastante água ao longo do dia para manter as vias aéreas hidratadas.",
           "Evite queimar lixo, folhas ou entulhos no quintal."
         ],
         sensiveis: [
-          "Reduza exercícios físicos intensos ao ar livre nos horários mais quentes e secos.",
-          "Observe sinais de tosse seca ou ardência nos olhos em crianças."
+          "Pegue leve em esforços ao ar livre nos horários mais quentes e secos.",
+          "Observe tosse seca ou ardência nos olhos em crianças."
         ],
         respiratorio: [
-          "Tenha inalador/bombinha sempre por perto.",
-          "Faça lavagem nasal com soro fisiológico 0,9% ao voltar da rua."
+          "Tenha sua medicação/bombinha sempre por perto.",
+          "Lave o nariz com soro fisiológico 0,9% ao voltar da rua."
         ],
         externo: [
           "Aumente a ingestão de água durante o expediente.",
-          "Faça pausas em locais sombreados e ventilados."
+          "Faça pausas na sombra e em locais ventilados."
         ]
       }
     };
@@ -295,24 +391,25 @@ function classificarAr(pm25) {
     return {
       classe: "nivel-ruim",
       corDot: "ruim",
-      titulo: "Ruim",
-      descricao: "Nível elevado de fumaça. Toda a população pode começar a sentir irritação na garganta e olhos.",
+      titulo: "Ruim (Alerta de Fumaça)",
+      resumoSimples: "Fumaça perceptível — pode irritar garganta e olhos",
+      descricao: "Concentração elevada de fumaça. Toda a população pode sentir desconforto respiratório leve a moderado.",
       cuidados: {
         geral: [
           "Evite corridas, caminhadas longas ou esportes ao ar livre.",
-          "Feche janelas voltadas para áreas com fumaça densa e use pano úmido ou umidificador nos quartos."
+          "Feche janelas onde entra fumaça e use pano úmido ou umidificador nos quartos."
         ],
         sensiveis: [
-          "Mantenha crianças, idosos e gestantes em ambientes internos fechados.",
-          "Reforce a hidratação com água, sucos naturais e soro nasal."
+          "Prefira manter crianças, idosos e gestantes em locais fechados e protegidos.",
+          "Reforce a hidratação com água e soro nasal."
         ],
         respiratorio: [
-          "Use máscara PFF2/N95 caso precise sair de casa.",
-          "Evite qualquer esforço físico e siga rigorosamente o plano preventivo do médico."
+          "Use máscara PFF2/N95 se precisar ficar exposto à fumaça.",
+          "Evite esforço físico e siga o plano preventivo indicado pelo médico."
         ],
         externo: [
-          "Recomenda-se o uso de máscara PFF2/N95 durante deslocamentos e trabalho na rua.",
-          "Evite fumar ou expor-se a outras fontes de fumaça."
+          "Recomenda-se máscara PFF2/N95 em deslocamentos e trabalho na rua.",
+          "Evite fumar ou somar outras fontes de fumaça."
         ]
       }
     };
@@ -322,25 +419,26 @@ function classificarAr(pm25) {
     return {
       classe: "nivel-pessimo",
       corDot: "pessimo",
-      titulo: "Alerta Crítico (Emergência)",
-      descricao: "Fumaça densa a encobrir a região. Alto risco de crises respiratórias e cardiovasculares.",
+      titulo: "Péssimo (Risco à Saúde)",
+      resumoSimples: "Fumaça densa — risco real para respiração",
+      descricao: "Alta concentração de partículas finas. Eleva o risco de crises respiratórias e cardiovasculares.",
       cuidados: {
         geral: [
-          "Suspenda qualquer atividade física ao ar livre.",
-          "Use máscara PFF2 ou N95 ao sair de casa (máscaras de pano ou cirúrgicas não filtram partículas finas).",
-          "Mantenha portas e janelas fechadas; coloque toalhas úmidas nas frestas se houver fumaça a entrar."
+          "Suspenda exercícios e atividades físicas ao ar livre.",
+          "Use máscara PFF2 ou N95 ao sair (máscaras de pano ou cirúrgicas comuns não filtram bem a fumaça fina).",
+          "Feche portas e janelas; vedar frestas com pano úmido ajuda a reduzir a fumaça dentro de casa."
         ],
         sensiveis: [
-          "Permanência obrigatória em ambientes internos protegidos.",
-          "Procure atendimento médico imediato se houver pieira, febre ou falta de ar."
+          "Mantenha crianças, idosos e gestantes em ambiente interno o máximo possível.",
+          "Procure atendimento médico imediato se houver chiado no peito, febre ou falta de ar."
         ],
         respiratorio: [
           "Faça lavagem nasal com soro fisiológico várias vezes ao dia.",
-          "Não espere que a crise agrave para procurar uma UBS ou SPA/UPA."
+          "Não espere piorar para procurar uma UBS ou SPA/UPA."
         ],
         externo: [
           "Uso indispensável de respirador PFF2/N95 bem ajustado ao rosto.",
-          "Reduza o ritmo de trabalho pesado sob exposição direta à fumaça."
+          "Reduza esforços pesados sob fumaça direta."
         ]
       }
     };
@@ -350,24 +448,25 @@ function classificarAr(pm25) {
     classe: "nivel-critico",
     corDot: "critico",
     titulo: "Crítico (Emergência)",
-    descricao: "Nível extremo de poluição por queimadas. Risco grave imediato para toda a população.",
+    resumoSimples: "Nível extremo — evite sair de casa",
+    descricao: "Poluição severa por fumaça. Risco imediato para toda a população.",
     cuidados: {
       geral: [
-        "Não saia de casa, exceto em caso de extrema necessidade.",
-        "Se precisar sair, utilize máscara PFF2/N95 sem válvula ou bem vedada.",
-        "Ligue o ar-condicionado no modo recirculação (sem puxar ar externo) ou use purificador de ar."
+        "Só saia de casa se for realmente necessário.",
+        "Se sair, use máscara PFF2/N95 bem vedada.",
+        "Se usar ar-condicionado, prefira modo de recirculação do ar interno."
       ],
       sensiveis: [
-        "Monitorização constante de crianças, idosos e acamados.",
-        "Em caso de cansaço ao falar ou respirar, procure emergência médica."
+        "Acompanhe de perto crianças, idosos e pessoas acamadas.",
+        "Em caso de cansaço ao falar ou respirar, procure urgência médica."
       ],
       respiratorio: [
-        "Mantenha medicação de resgate de fácil acesso e evite ficar sozinho.",
-        "Use soro fisiológico nos olhos e nariz para aliviar a irritação aguda."
+        "Deixe medicações de resgate à mão e evite ficar sozinho.",
+        "Use soro fisiológico para aliviar olhos e vias aéreas."
       ],
       externo: [
-        "Atividades externas não essenciais devem ser suspensas.",
-        "Trabalhadores essenciais devem utilizar proteção respiratória PFF2/N95 continuamente."
+        "Evite tarefas externas que não sejam essenciais.",
+        "Profissionais em atividade externa devem usar proteção PFF2/N95 continuamente."
       ]
     }
   };
@@ -382,7 +481,7 @@ function calcularTendencia(pmAtual, hourlySlice) {
 
   if (diferenca > 5) return `Piora (+${diferenca.toFixed(0)} µg/m³)`;
   if (diferenca < -5) return `Melhora (${diferenca.toFixed(0)} µg/m³)`;
-  return "Estável (6h)";
+  return "Estável";
 }
 
 function distanciaKm(lat1, lon1, lat2, lon2) {
@@ -522,12 +621,12 @@ function atualizarResumoFocos() {
     : "";
 
   if (focosAtivosAM === null) {
-    elResumo.textContent = `Focos FIRMS: configure a MAP_KEY no app.js${trechoClima}.`;
+    elResumo.textContent = `Queimadas a ${RAIO_FOCO_KM} km: adicione sua MAP_KEY no app.js${trechoClima}.`;
     return;
   }
 
   if (focosAtivosAM.length === 0) {
-    elResumo.textContent = `Queimadas ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum recente${trechoClima}.`;
+    elResumo.textContent = `Queimadas a ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum foco recente${trechoClima}.`;
     return;
   }
 
@@ -597,7 +696,7 @@ async function carregarTodosMunicipios(forcarRede = false) {
     }
   }
 
-  document.getElementById("ultima-atualizacao").textContent = "A atualizar...";
+  document.getElementById("ultima-atualizacao").textContent = "Atualizando...";
 
   try {
     const lotes = dividirEmLotes(MUNICIPIOS_AM, TAMANHO_LOTE);
@@ -643,10 +742,10 @@ async function carregarTodosMunicipios(forcarRede = false) {
     if (cacheFallback && cacheFallback.dados && Object.keys(cacheFallback.dados).length > 0) {
       leiturasPorMunicipio = cacheFallback.dados;
       renderizarTudo(cacheFallback.timestamp, true);
-      statusFeedback.textContent = "Sem nova resposta da rede agora — a exibir a última leitura guardada.";
+      statusFeedback.textContent = "Sem nova resposta da rede agora — exibindo última leitura salva.";
       statusFeedback.classList.remove("hidden");
     } else {
-      statusFeedback.textContent = "Não foi possível carregar os dados agora. Verifique a ligação e tente novamente.";
+      statusFeedback.textContent = "Não foi possível carregar os dados agora. Verifique sua conexão e tente novamente.";
       statusFeedback.classList.remove("hidden");
       document.getElementById("ultima-atualizacao").textContent = "Falha";
     }
@@ -679,9 +778,7 @@ function renderizarRanking() {
 
   rankingLista.querySelectorAll(".ranking-item").forEach((btn) => {
     btn.addEventListener("click", () => {
-      municipioSelecionadoNome = btn.dataset.municipio;
-      selectMunicipio.value = municipioSelecionadoNome;
-      renderizarPainelPrincipal();
+      selecionarMunicipio(btn.dataset.municipio);
       painelPrincipal.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
   });
@@ -692,14 +789,30 @@ function renderizarPainelPrincipal() {
   if (!dado) return;
 
   painelPrincipal.className = `status-card ${dado.classificacao.classe}`;
+  document.getElementById("subtitulo-municipio").textContent = `${dado.nome.toUpperCase()} • AMAZONAS`;
   document.getElementById("nivel-titulo").textContent = dado.classificacao.titulo;
+  document.getElementById("nivel-resumo-simples").textContent = dado.classificacao.resumoSimples;
   document.getElementById("valor-pm25").textContent = dado.pm25;
   document.getElementById("nivel-descricao").textContent = dado.classificacao.descricao;
+
+  const ponteiro = document.getElementById("escala-ponteiro");
+  if (ponteiro) {
+    ponteiro.style.left = `${calcularPosicaoEscalaPercentual(dado.pm25)}%`;
+  }
 
   document.getElementById("detalhe-pm25").textContent = `${dado.pm25} µg/m³`;
   document.getElementById("detalhe-pm10").textContent = `${dado.pm10} µg/m³`;
   document.getElementById("detalhe-co").textContent = `${dado.co} µg/m³`;
   document.getElementById("detalhe-tendencia").textContent = dado.tendencia;
+
+  const { explicaPm25, explicaPm10, explicaCo } = descreverMetricasSimples(
+    dado.pm25,
+    dado.pm10,
+    dado.co
+  );
+  document.getElementById("explica-pm25").textContent = explicaPm25;
+  document.getElementById("explica-pm10").textContent = explicaPm10;
+  document.getElementById("explica-co").textContent = explicaCo;
 
   atualizarResumoFocos();
   atualizarMapaMunicipioEFocos();
@@ -728,10 +841,25 @@ function renderizarTudo(timestamp, veioDoCache) {
 }
 
 // Eventos
+inputBusca.addEventListener("input", atualizarSugestoesBusca);
+inputBusca.addEventListener("focus", atualizarSugestoesBusca);
+
+btnLimparBusca.addEventListener("click", () => {
+  inputBusca.value = "";
+  listaSugestoes.classList.add("hidden");
+  btnLimparBusca.classList.add("hidden");
+  inputBusca.focus();
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".search-wrapper")) {
+    listaSugestoes.classList.add("hidden");
+  }
+});
+
 selectMunicipio.addEventListener("change", (e) => {
   if (!e.target.value) return;
-  municipioSelecionadoNome = e.target.value;
-  renderizarPainelPrincipal();
+  selecionarMunicipio(e.target.value);
 });
 
 btnAtualizar.addEventListener("click", () => {
@@ -757,17 +885,17 @@ btnWhatsapp.addEventListener("click", () => {
   const { dentroDoRaio } = obterEstatisticasFocos(munObj);
   const linhaFocos =
     focosAtivosAM && focosAtivosAM.length > 0
-      ? `🔥 *Focos (100 km):* ${dentroDoRaio}\n`
+      ? `🔥 *Queimadas (100 km):* ${dentroDoRaio}\n`
       : "";
 
   const recomendacaoPrincipal = dado.classificacao.cuidados.geral[0];
   const texto =
     `🚨 *Alerta Qualidade do Ar — ${dado.nome}/AM*\n` +
-    `📊 *Status:* ${dado.classificacao.titulo}\n` +
-    `🌫️ *Fumaça (PM2.5):* ${dado.pm25} µg/m³\n` +
+    `📊 *Status:* ${dado.classificacao.titulo} (${dado.classificacao.resumoSimples})\n` +
+    `🌫️ *Fumaça fina (PM2.5):* ${dado.pm25} µg/m³\n` +
     `📈 *Tendência (6h):* ${dado.tendencia}\n` +
     linhaFocos +
-    `\n💡 *Cuidado recomendado:* ${recomendacaoPrincipal}\n\n` +
+    `\n💡 *O que fazer:* ${recomendacaoPrincipal}\n\n` +
     `Acompanhe em tempo real no Alerta Fumaça AM.`;
 
   window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
