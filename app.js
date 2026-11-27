@@ -73,7 +73,7 @@ const MUNICIPIOS_AM = [
 
 // Chave gratuita: https://firms.modaps.eosdis.nasa.gov/api/map_key/
 // Atenção: em site estático a chave fica visível a quem abrir o código-fonte.
-const FIRMS_MAP_KEY = "SUA_MAP_KEY_AQUI";
+const FIRMS_MAP_KEY = "94eaf38e4bcc88956595e63c67169992";
 const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
 const RAIO_MAPA_KM = 350;
