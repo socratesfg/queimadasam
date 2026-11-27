@@ -64,12 +64,12 @@ const MUNICIPIOS_AM = [
 ];
 
 // Cole aqui a chave gratuita obtida em https://firms.modaps.eosdis.nasa.gov/api/map_key/
-const FIRMS_MAP_KEY = "94eaf38e4bcc88956595e63c67169992";
+const FIRMS_MAP_KEY = "SUA_MAP_KEY_AQUI";
 const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
 const TAMANHO_LOTE = 20;
 
-const CACHE_KEY = "alerta_fumaca_am_cache_v6";
+const CACHE_KEY = "alerta_fumaca_am_cache_v8";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 const inputBusca = document.getElementById("busca-municipio");
@@ -82,7 +82,7 @@ const rankingLista = document.getElementById("ranking-lista");
 
 let leiturasPorMunicipio = {};
 let climaPorMunicipio = {};
-let focosAtivosAM = null; // null = não configurado | [] = sem focos | array = focos carregados
+let focosAtivosAM = null;
 let municipioSelecionadoNome = "Manaus";
 let perfilAtivo = "geral";
 
@@ -110,6 +110,10 @@ function inicializarMapa() {
   camadaCalorClima = L.layerGroup().addTo(mapaLeaflet);
   camadaFocos = L.layerGroup().addTo(mapaLeaflet);
   atualizarMapaMunicipioEFocos();
+
+  setTimeout(() => {
+    if (mapaLeaflet) mapaLeaflet.invalidateSize();
+  }, 200);
 }
 
 function corPorTemperatura(tempC) {
@@ -138,6 +142,7 @@ function atualizarMapaMunicipioEFocos() {
   if (!munObj) return;
 
   mapaLeaflet.setView([munObj.lat, munObj.lon], 7);
+  mapaLeaflet.invalidateSize();
 
   if (marcadorMunicipio) mapaLeaflet.removeLayer(marcadorMunicipio);
   if (circuloRaio) mapaLeaflet.removeLayer(circuloRaio);
@@ -166,7 +171,6 @@ function atualizarMapaMunicipioEFocos() {
     fillOpacity: 0.12
   }).addTo(mapaLeaflet);
 
-  // Camada de calor / temperatura e vento dos municípios próximos
   camadaCalorClima.clearLayers();
   MUNICIPIOS_AM.forEach((m) => {
     const c = climaPorMunicipio[m.nome];
@@ -190,7 +194,6 @@ function atualizarMapaMunicipioEFocos() {
       .addTo(camadaCalorClima);
   });
 
-  // Camada de focos de calor reais (NASA FIRMS)
   camadaFocos.clearLayers();
   if (!Array.isArray(focosAtivosAM) || focosAtivosAM.length === 0) return;
 
@@ -773,6 +776,7 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.add("active");
     perfilAtivo = btn.dataset.perfil;
     renderizarCuidados();
+    btn.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
   });
 });
 

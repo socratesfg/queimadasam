@@ -1,0 +1,6 @@
+instalar o npm i -g vercel no terminal do vs code 
+
+vercel --version: verifica a versao do vercel instalada no vs code 
+vercel --prod: para enviar o arquivo diretamente pro vercel;
+              : vai ser feito umas perguntas e é so responder conforme o entendimento das pastas do git.
+              
