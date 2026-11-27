@@ -2,5 +2,14 @@ instalar o npm i -g vercel no terminal do vs code
 
 vercel --version: verifica a versao do vercel instalada no vs code 
 vercel --prod: para enviar o arquivo diretamente pro vercel;
-              : vai ser feito umas perguntas e é so responder conforme o entendimento das pastas do git.
-              
+              : vai ser feito umas perguntas e é so responder conforme o entendimento das partas.
+
+
+-------------------
+enviar e atualizar os codigos atuais direto no github sem necessidade de abri-lo.
+
+git add .
+git commit -m "atualização de codigo"
+git push
+
+adicione esse comando no terminal do vs code e seja feliz. 
