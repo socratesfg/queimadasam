@@ -64,16 +64,14 @@ const MUNICIPIOS_AM = [
 ];
 
 // Cole aqui a chave gratuita obtida em https://firms.modaps.eosdis.nasa.gov/api/map_key/
-const FIRMS_MAP_KEY = "SUA_MAP_KEY_AQUI";
+const FIRMS_MAP_KEY = "94eaf38e4bcc88956595e63c67169992";
 const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
 const TAMANHO_LOTE = 20;
 
-const CACHE_KEY = "alerta_fumaca_am_cache_v9";
+const CACHE_KEY = "alerta_fumaca_am_cache_v10";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
-const inputBusca = document.getElementById("busca-municipio");
-const datalistMunicipios = document.getElementById("lista-municipios-am");
 const selectMunicipio = document.getElementById("municipio-select");
 const btnAtualizar = document.getElementById("btn-atualizar");
 const btnWhatsapp = document.getElementById("btn-whatsapp");
@@ -93,13 +91,6 @@ let camadaFocos = null;
 let camadaCalorClima = null;
 let marcadorMunicipio = null;
 let circuloRaio = null;
-
-function popularDatalist() {
-  if (!datalistMunicipios) return;
-  datalistMunicipios.innerHTML = MUNICIPIOS_AM
-    .map((m) => `<option value="${m.nome}"></option>`)
-    .join("");
-}
 
 function inicializarMapa() {
   const elMapa = document.getElementById("mapa-focos");
@@ -232,23 +223,9 @@ function atualizarMapaMunicipioEFocos() {
   });
 }
 
-function popularSelect(filtro = "") {
-  const termo = filtro.trim().toLowerCase();
-  const filtrados = MUNICIPIOS_AM.filter((m) =>
-    m.nome.toLowerCase().includes(termo)
-  );
-
+function popularSelect() {
   selectMunicipio.innerHTML = "";
-
-  if (filtrados.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "Nenhum município encontrado";
-    selectMunicipio.appendChild(opt);
-    return;
-  }
-
-  filtrados.forEach((mun) => {
+  MUNICIPIOS_AM.forEach((mun) => {
     const option = document.createElement("option");
     option.value = mun.nome;
     option.textContent = `${mun.nome} - AM`;
@@ -257,11 +234,6 @@ function popularSelect(filtro = "") {
     }
     selectMunicipio.appendChild(option);
   });
-
-  if (!filtrados.some((m) => m.nome === municipioSelecionadoNome)) {
-    municipioSelecionadoNome = filtrados[0].nome;
-    selectMunicipio.value = municipioSelecionadoNome;
-  }
 }
 
 function classificarAr(pm25) {
@@ -282,11 +254,11 @@ function classificarAr(pm25) {
         ],
         respiratorio: [
           "Baixo risco de irritação nas vias aéreas.",
-          "Mantenha sua medicação de uso contínuo conforme orientação médica."
+          "Mantenha a medicação de uso contínuo conforme orientação médica."
         ],
         externo: [
           "Condições normais para trabalho externo.",
-          "Beba água regularmente devido ao calor amazônico."
+          "Beba água regularmente devido ao calor amazónico."
         ]
       }
     };
@@ -323,7 +295,7 @@ function classificarAr(pm25) {
     return {
       classe: "nivel-ruim",
       corDot: "ruim",
-      titulo: "Ruim (Alerta de Fumaça)",
+      titulo: "Ruim",
       descricao: "Nível elevado de fumaça. Toda a população pode começar a sentir irritação na garganta e olhos.",
       cuidados: {
         geral: [
@@ -336,11 +308,11 @@ function classificarAr(pm25) {
         ],
         respiratorio: [
           "Use máscara PFF2/N95 caso precise sair de casa.",
-          "Evite qualquer esforço físico e siga rigorosamente o plano preventivo do seu médico."
+          "Evite qualquer esforço físico e siga rigorosamente o plano preventivo do médico."
         ],
         externo: [
           "Recomenda-se o uso de máscara PFF2/N95 durante deslocamentos e trabalho na rua.",
-          "Evite fumar ou se expor a outras fontes de fumaça."
+          "Evite fumar ou expor-se a outras fontes de fumaça."
         ]
       }
     };
@@ -350,21 +322,21 @@ function classificarAr(pm25) {
     return {
       classe: "nivel-pessimo",
       corDot: "pessimo",
-      titulo: "Péssimo (Risco à Saúde)",
-      descricao: "Fumaça densa encobrindo a região. Alto risco de crises respiratórias e cardiovasculares.",
+      titulo: "Alerta Crítico (Emergência)",
+      descricao: "Fumaça densa a encobrir a região. Alto risco de crises respiratórias e cardiovasculares.",
       cuidados: {
         geral: [
           "Suspenda qualquer atividade física ao ar livre.",
           "Use máscara PFF2 ou N95 ao sair de casa (máscaras de pano ou cirúrgicas não filtram partículas finas).",
-          "Mantenha portas e janelas fechadas; coloque toalhas úmidas nas frestas se houver fumaça entrando."
+          "Mantenha portas e janelas fechadas; coloque toalhas úmidas nas frestas se houver fumaça a entrar."
         ],
         sensiveis: [
           "Permanência obrigatória em ambientes internos protegidos.",
-          "Procure atendimento médico imediato se houver chiado no peito, febre ou falta de ar."
+          "Procure atendimento médico imediato se houver pieira, febre ou falta de ar."
         ],
         respiratorio: [
           "Faça lavagem nasal com soro fisiológico várias vezes ao dia.",
-          "Não espere a crise agravar para buscar uma UBS ou SPA/UPA."
+          "Não espere que a crise agrave para procurar uma UBS ou SPA/UPA."
         ],
         externo: [
           "Uso indispensável de respirador PFF2/N95 bem ajustado ao rosto.",
@@ -383,14 +355,14 @@ function classificarAr(pm25) {
       geral: [
         "Não saia de casa, exceto em caso de extrema necessidade.",
         "Se precisar sair, utilize máscara PFF2/N95 sem válvula ou bem vedada.",
-        "Ligue ar-condicionado no modo recirculação (sem puxar ar externo) ou use purificador de ar."
+        "Ligue o ar-condicionado no modo recirculação (sem puxar ar externo) ou use purificador de ar."
       ],
       sensiveis: [
-        "Monitoramento constante de crianças, idosos e acamados.",
-        "Em caso de cansaço ao falar ou respirar, busque emergência médica."
+        "Monitorização constante de crianças, idosos e acamados.",
+        "Em caso de cansaço ao falar ou respirar, procure emergência médica."
       ],
       respiratorio: [
-        "Mantenha medicações de resgate de fácil acesso e evite ficar sozinho.",
+        "Mantenha medicação de resgate de fácil acesso e evite ficar sozinho.",
         "Use soro fisiológico nos olhos e nariz para aliviar a irritação aguda."
       ],
       externo: [
@@ -550,14 +522,12 @@ function atualizarResumoFocos() {
     : "";
 
   if (focosAtivosAM === null) {
-    elResumo.textContent =
-      `Focos FIRMS: adicione sua MAP_KEY no app.js${trechoClima}.`;
+    elResumo.textContent = `Focos FIRMS: configure a MAP_KEY no app.js${trechoClima}.`;
     return;
   }
 
   if (focosAtivosAM.length === 0) {
-    elResumo.textContent =
-      `Focos em ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum recente${trechoClima}.`;
+    elResumo.textContent = `Queimadas ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum recente${trechoClima}.`;
     return;
   }
 
@@ -566,7 +536,7 @@ function atualizarResumoFocos() {
   const frpTexto = dentroDoRaio > 0 ? ` • FRP: ${frpTotal.toFixed(0)} MW` : "";
 
   elResumo.textContent =
-    `Focos em ${RAIO_FOCO_KM} km de ${munObj.nome}: ${dentroDoRaio} ` +
+    `Queimadas a ${RAIO_FOCO_KM} km de ${munObj.nome}: ${dentroDoRaio} ` +
     `(mais perto ~${distTexto})${frpTexto}${trechoClima}.`;
 }
 
@@ -627,8 +597,7 @@ async function carregarTodosMunicipios(forcarRede = false) {
     }
   }
 
-  document.getElementById("ultima-atualizacao").textContent =
-    `Atualizando ${MUNICIPIOS_AM.length} municípios do Amazonas...`;
+  document.getElementById("ultima-atualizacao").textContent = "A atualizar...";
 
   try {
     const lotes = dividirEmLotes(MUNICIPIOS_AM, TAMANHO_LOTE);
@@ -674,26 +643,26 @@ async function carregarTodosMunicipios(forcarRede = false) {
     if (cacheFallback && cacheFallback.dados && Object.keys(cacheFallback.dados).length > 0) {
       leiturasPorMunicipio = cacheFallback.dados;
       renderizarTudo(cacheFallback.timestamp, true);
-      statusFeedback.textContent = "Sem nova resposta da rede no momento — exibindo última leitura salva.";
+      statusFeedback.textContent = "Sem nova resposta da rede agora — a exibir a última leitura guardada.";
       statusFeedback.classList.remove("hidden");
     } else {
-      statusFeedback.textContent = "Não foi possível carregar os dados agora. Verifique sua conexão e tente novamente.";
+      statusFeedback.textContent = "Não foi possível carregar os dados agora. Verifique a ligação e tente novamente.";
       statusFeedback.classList.remove("hidden");
-      document.getElementById("ultima-atualizacao").textContent = "Falha na atualização.";
+      document.getElementById("ultima-atualizacao").textContent = "Falha";
     }
   }
 }
 
 function renderizarRanking() {
   const ordenado = Object.values(leiturasPorMunicipio).sort((a, b) => b.pm25 - a.pm25);
-  const top5 = ordenado.slice(0, 5);
+  const top3 = ordenado.slice(0, 3);
 
-  if (top5.length === 0) {
+  if (top3.length === 0) {
     rankingLista.innerHTML = `<span class="timestamp">Sem dados para o ranking.</span>`;
     return;
   }
 
-  rankingLista.innerHTML = top5
+  rankingLista.innerHTML = top3
     .map(
       (item, pos) => `
       <button type="button" class="ranking-item" data-municipio="${item.nome}">
@@ -711,8 +680,6 @@ function renderizarRanking() {
   rankingLista.querySelectorAll(".ranking-item").forEach((btn) => {
     btn.addEventListener("click", () => {
       municipioSelecionadoNome = btn.dataset.municipio;
-      inputBusca.value = "";
-      popularSelect("");
       selectMunicipio.value = municipioSelecionadoNome;
       renderizarPainelPrincipal();
       painelPrincipal.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -754,31 +721,13 @@ function renderizarTudo(timestamp, veioDoCache) {
     minute: "2-digit"
   });
   const sufixo = veioDoCache ? " (cache)" : "";
-  document.getElementById("ultima-atualizacao").textContent =
-    `Atualizado às ${hora}${sufixo} • ${Object.keys(leiturasPorMunicipio).length} municípios`;
+  document.getElementById("ultima-atualizacao").textContent = `${hora}${sufixo}`;
 
   renderizarRanking();
   renderizarPainelPrincipal();
 }
 
 // Eventos
-inputBusca.addEventListener("input", (e) => {
-  const val = e.target.value;
-  popularSelect(val);
-
-  const matchExato = MUNICIPIOS_AM.find(
-    (m) => m.nome.toLowerCase() === val.trim().toLowerCase()
-  );
-  if (matchExato) {
-    municipioSelecionadoNome = matchExato.nome;
-    selectMunicipio.value = municipioSelecionadoNome;
-    renderizarPainelPrincipal();
-  } else if (selectMunicipio.value) {
-    municipioSelecionadoNome = selectMunicipio.value;
-    renderizarPainelPrincipal();
-  }
-});
-
 selectMunicipio.addEventListener("change", (e) => {
   if (!e.target.value) return;
   municipioSelecionadoNome = e.target.value;
@@ -797,7 +746,6 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.add("active");
     perfilAtivo = btn.dataset.perfil;
     renderizarCuidados();
-    btn.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
   });
 });
 
@@ -826,7 +774,6 @@ btnWhatsapp.addEventListener("click", () => {
 });
 
 // Inicialização
-popularDatalist();
 inicializarMapa();
 popularSelect();
 carregarTodosMunicipios(false);
