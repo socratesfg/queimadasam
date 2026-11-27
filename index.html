@@ -3,190 +3,237 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b2a4a">
+  <meta name="description" content="Monitor de qualidade do ar, fumaça e focos de calor para os 62 municípios do Amazonas, com recomendações de saúde por perfil.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Alerta Fumaça AM — Monitor de Qualidade do Ar">
+  <meta property="og:description" content="Qualidade do ar (PM2.5), focos de calor e orientações de saúde para os 62 municípios do Amazonas.">
+  <meta property="og:locale" content="pt_BR">
   <title>Alerta Fumaça AM — Monitor de Qualidade do Ar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip-link" href="#painel-principal">Ir para o painel principal</a>
+
   <header class="topbar">
-    <div class="container">
-      <div class="brand-row">
-        <div class="brand">
-          <span class="badge-live">AO VIVO</span>
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 22a5 5 0 0 1-.6-9.96A7 7 0 0 1 21.7 10.4 5.5 5.5 0 0 1 23 22H9Z"/>
+            <path d="M12 26h8" opacity=".6"/>
+          </svg>
+        </span>
+        <div class="brand-text">
           <h1>Alerta Fumaça AM</h1>
+          <p class="subtitle">Qualidade do ar e focos de calor • 62 municípios do Amazonas</p>
         </div>
-        <span id="ultima-atualizacao" class="timestamp">Carregando...</span>
       </div>
-      <p class="subtitle">Monitoramento atmosférico e focos de calor • 62 municípios do Amazonas</p>
+      <div class="topbar-meta">
+        <span class="badge-live" title="Dados de modelo atmosférico (CAMS), atualizados continuamente">Modelo CAMS</span>
+        <span id="ultima-atualizacao" class="timestamp" aria-live="polite">Carregando...</span>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <!-- Barra de pesquisa e seleção -->
-    <section class="card-bloco busca-card">
+  <main class="container layout">
+    <!-- Pesquisa e seleção -->
+    <section class="card-bloco busca-card" aria-label="Escolha do município">
       <div class="search-wrapper">
+        <label class="campo-label" for="busca-municipio">Buscar município</label>
         <div class="search-input-row">
           <input
             id="busca-municipio"
             type="search"
             autocomplete="off"
-            placeholder="Pesquisar município (ex.: Manaus, Humaitá, Tefé)..."
+            placeholder="Ex.: Manaus, Humaitá, Tefé..."
             aria-label="Pesquisar município do Amazonas"
+            aria-controls="sugestoes-municipio"
+            aria-expanded="false"
           >
           <button id="btn-limpar-busca" type="button" class="btn-ghost hidden" aria-label="Limpar pesquisa">Limpar</button>
         </div>
-        <div id="sugestoes-municipio" class="sugestoes-lista hidden" role="listbox"></div>
+        <div id="sugestoes-municipio" class="sugestoes-lista hidden" role="listbox" aria-label="Municípios encontrados"></div>
       </div>
 
-      <div class="select-row">
-        <select id="municipio-select" aria-label="Selecione o município do Amazonas"></select>
-        <button id="btn-atualizar" type="button" class="btn-secondary" title="Atualizar dados">Atualizar</button>
+      <div class="select-wrapper">
+        <label class="campo-label" for="municipio-select">Município selecionado</label>
+        <div class="select-row">
+          <select id="municipio-select" aria-label="Selecione o município do Amazonas"></select>
+          <button id="btn-localizar" type="button" class="btn-secondary" title="Usar minha localização" aria-label="Usar minha localização">Perto de mim</button>
+          <button id="btn-atualizar" type="button" class="btn-primary" title="Atualizar dados">Atualizar</button>
+        </div>
       </div>
     </section>
 
-    <!-- Aviso de estado / erro -->
-    <div id="status-feedback" class="feedback-box hidden"></div>
+    <!-- Avisos -->
+    <div id="status-feedback" class="feedback-box hidden" role="status" aria-live="polite"></div>
 
-    <!-- Cartão principal de telemetria do ar -->
-    <section id="painel-principal" class="status-card nivel-bom">
-      <div class="status-top">
-        <div class="status-titulo-bloco">
-          <span class="label-pequeno" id="subtitulo-municipio">MANAUS • AMAZONAS</span>
-          <h2 id="nivel-titulo">--</h2>
-          <p id="nivel-resumo-simples" class="resumo-simples">--</p>
-        </div>
-        <div class="pm-destaque">
-          <span id="valor-pm25">--</span>
-          <small>µg/m³ PM2.5</small>
-        </div>
-      </div>
-
-      <!-- Régua visual da escala de PM2.5 -->
-      <div class="escala-barra-wrap" aria-hidden="true">
-        <div class="escala-track">
-          <span class="seg seg-bom"></span>
-          <span class="seg seg-moderado"></span>
-          <span class="seg seg-ruim"></span>
-          <span class="seg seg-pessimo"></span>
-          <span class="seg seg-critico"></span>
-          <div id="escala-ponteiro" class="escala-ponteiro" style="left: 10%;"></div>
-        </div>
-        <div class="escala-labels">
-          <span>0 (Limpo)</span>
-          <span>15</span>
-          <span>35</span>
-          <span>55</span>
-          <span>150+</span>
-        </div>
-      </div>
-
-      <p id="nivel-descricao" class="status-desc">Consultando sensores e modelos atmosféricos...</p>
-
-      <div class="metricas-grid">
-        <div class="metrica-item">
-          <div class="metrica-topo">
-            <span class="metrica-label">Fumaça fina (PM2.5)</span>
-            <strong id="detalhe-pm25">-- µg/m³</strong>
+    <div class="grid">
+      <div class="col col-principal">
+        <!-- Painel principal -->
+        <section id="painel-principal" class="status-card nivel-bom is-loading" aria-live="polite">
+          <div class="status-top">
+            <div class="status-titulo-bloco">
+              <span class="label-pequeno" id="subtitulo-municipio">MANAUS • AMAZONAS</span>
+              <h2 id="nivel-titulo">--</h2>
+              <p id="nivel-resumo-simples" class="resumo-simples">--</p>
+            </div>
+            <div class="pm-destaque">
+              <span id="valor-pm25">--</span>
+              <small>µg/m³ PM2.5</small>
+            </div>
           </div>
-          <p id="explica-pm25" class="metrica-explica">Partículas microscópicas da fumaça que alcançam os pulmões.</p>
-        </div>
 
-        <div class="metrica-item">
-          <div class="metrica-topo">
-            <span class="metrica-label">Poeira e fuligem (PM10)</span>
-            <strong id="detalhe-pm10">-- µg/m³</strong>
+          <div class="escala-barra-wrap" aria-hidden="true">
+            <div class="escala-track">
+              <span class="seg seg-bom"></span>
+              <span class="seg seg-moderado"></span>
+              <span class="seg seg-ruim"></span>
+              <span class="seg seg-pessimo"></span>
+              <span class="seg seg-critico"></span>
+              <div id="escala-ponteiro" class="escala-ponteiro" style="left: 10%;"></div>
+            </div>
+            <div class="escala-labels">
+              <span>0</span>
+              <span>15</span>
+              <span>35</span>
+              <span>55</span>
+              <span>150+</span>
+            </div>
           </div>
-          <p id="explica-pm10" class="metrica-explica">Partículas maiores em suspensão que irritam nariz e garganta.</p>
-        </div>
 
-        <div class="metrica-item">
-          <div class="metrica-topo">
-            <span class="metrica-label">Gás de queima (CO)</span>
-            <strong id="detalhe-co">-- µg/m³</strong>
+          <p id="nivel-descricao" class="status-desc">Consultando sensores e modelos atmosféricos...</p>
+
+          <div class="metricas-grid">
+            <div class="metrica-item">
+              <div class="metrica-topo">
+                <span class="metrica-label">Fumaça fina (PM2.5)</span>
+                <strong id="detalhe-pm25">-- µg/m³</strong>
+              </div>
+              <p id="explica-pm25" class="metrica-explica">Partículas microscópicas da fumaça que alcançam os pulmões.</p>
+            </div>
+
+            <div class="metrica-item">
+              <div class="metrica-topo">
+                <span class="metrica-label">Poeira e fuligem (PM10)</span>
+                <strong id="detalhe-pm10">-- µg/m³</strong>
+              </div>
+              <p id="explica-pm10" class="metrica-explica">Partículas maiores em suspensão que irritam nariz e garganta.</p>
+            </div>
+
+            <div class="metrica-item">
+              <div class="metrica-topo">
+                <span class="metrica-label">Gás de queima (CO)</span>
+                <strong id="detalhe-co">-- µg/m³</strong>
+              </div>
+              <p id="explica-co" class="metrica-explica">Monóxido de carbono emitido por fogo e combustão.</p>
+            </div>
+
+            <div class="metrica-item">
+              <div class="metrica-topo">
+                <span class="metrica-label">Tendência (6h)</span>
+                <strong id="detalhe-tendencia">--</strong>
+              </div>
+              <p class="metrica-explica">Comparação com a previsão atmosférica das próximas 6 horas.</p>
+            </div>
           </div>
-          <p id="explica-co" class="metrica-explica">Monóxido de carbono emitido por fogo e combustão.</p>
-        </div>
 
-        <div class="metrica-item">
-          <div class="metrica-topo">
-            <span class="metrica-label">Tendência (6h)</span>
-            <strong id="detalhe-tendencia">--</strong>
+          <div class="focos-box">
+            <p id="resumo-focos" class="focos-info">Carregando focos de calor...</p>
+            <p class="focos-legenda-simples">
+              <strong>Guia rápido:</strong> <em>Focos a 100 km</em> indica focos ativos no raio de 100 km; <em>FRP</em> é a potência do fogo em megawatts (MW); o vento indica a direção de onde o ar vem.
+            </p>
           </div>
-          <p class="metrica-explica">Comparação com a previsão atmosférica das próximas 6 horas.</p>
-        </div>
+
+          <div class="acoes-grid">
+            <button id="btn-whatsapp" class="btn-whatsapp" type="button">Compartilhar no WhatsApp</button>
+            <button id="btn-copiar" class="btn-copiar" type="button">Copiar boletim</button>
+          </div>
+        </section>
+
+        <!-- Recomendações -->
+        <section class="card-bloco" aria-label="Recomendações por perfil">
+          <div class="bloco-header">
+            <h3>Recomendações por perfil</h3>
+            <p class="bloco-sub">Selecione o grupo para ver as medidas indicadas hoje</p>
+          </div>
+          <div class="tabs-perfil" role="tablist" aria-label="Perfis de recomendação">
+            <button class="tab-btn active" data-perfil="geral" type="button" role="tab" aria-selected="true">Geral</button>
+            <button class="tab-btn" data-perfil="sensiveis" type="button" role="tab" aria-selected="false">Crianças e idosos</button>
+            <button class="tab-btn" data-perfil="respiratorio" type="button" role="tab" aria-selected="false">Asma / Rinite</button>
+            <button class="tab-btn" data-perfil="externo" type="button" role="tab" aria-selected="false">Trabalho na rua</button>
+          </div>
+          <div id="lista-cuidados" class="cuidados-box" role="tabpanel"></div>
+        </section>
+
+        <!-- Mapa -->
+        <section class="card-bloco" aria-label="Mapa regional">
+          <div class="bloco-header">
+            <h3>Mapa regional de focos e clima</h3>
+            <p class="bloco-sub">Círculo tracejado = raio de 100 km • Use o seletor de camadas no canto do mapa • Toque nos pontos para detalhes</p>
+          </div>
+          <div id="mapa-focos" class="mapa-container" role="region" aria-label="Mapa de focos de queimadas e clima"></div>
+          <div class="mapa-legenda">
+            <span><i class="foco-dot frp-baixo"></i> Fogo moderado (&lt;20 MW)</span>
+            <span><i class="foco-dot frp-medio"></i> Fogo elevado (20–80 MW)</span>
+            <span><i class="foco-dot frp-alto"></i> Fogo intenso (&gt;80 MW)</span>
+          </div>
+        </section>
       </div>
 
-      <div class="focos-box">
-        <p id="resumo-focos" class="focos-info">Queimadas a 100 km: configure sua MAP_KEY no app.js para exibir focos próximos.</p>
-        <p class="focos-legenda-simples">
-          <strong>Guia rápido:</strong> <em>Focos a 100 km</em> indica focos ativos no raio de 100 km; <em>FRP</em> é a potência do fogo em megawatts (MW); o vento aponta a direção de deslocamento do ar.
-        </p>
-      </div>
+      <aside class="col col-lateral">
+        <!-- Panorama -->
+        <section class="card-bloco" aria-label="Panorama do estado">
+          <div class="bloco-header">
+            <h3>Panorama do Amazonas</h3>
+            <p class="bloco-sub">Municípios por faixa de qualidade do ar</p>
+          </div>
+          <div id="panorama-barra" class="panorama-barra" aria-hidden="true"></div>
+          <div id="panorama-legenda" class="panorama-legenda">
+            <span class="timestamp">Calculando panorama...</span>
+          </div>
+          <p id="panorama-resumo" class="panorama-resumo"></p>
+        </section>
 
-      <button id="btn-whatsapp" class="btn-whatsapp" type="button">
-        Compartilhar Boletim no WhatsApp
-      </button>
-    </section>
+        <!-- Ranking -->
+        <section class="card-bloco" aria-label="Ranking de PM2.5">
+          <div class="bloco-header-row">
+            <h3>Maior concentração de PM2.5</h3>
+            <span class="bloco-hint">Toque para ver</span>
+          </div>
+          <div id="ranking-lista" class="ranking-lista">
+            <span class="timestamp">Calculando ranking...</span>
+          </div>
+        </section>
 
-    <!-- Mapa de focos e clima -->
-    <section class="card-bloco">
-      <div class="bloco-header">
-        <h3>Mapa Regional de Focos e Clima</h3>
-        <p class="bloco-sub">Círculo tracejado = raio de 100 km • Toque nos pontos para detalhes</p>
-      </div>
-      <div id="mapa-focos" class="mapa-container" aria-label="Mapa de focos de queimadas"></div>
-      <div class="mapa-legenda">
-        <span><i class="foco-dot frp-baixo"></i> Fogo moderado (&lt;20 MW)</span>
-        <span><i class="foco-dot frp-medio"></i> Fogo elevado (20–80 MW)</span>
-        <span><i class="foco-dot frp-alto"></i> Fogo intenso (&gt;80 MW)</span>
-      </div>
-    </section>
-
-    <!-- Ranking de maior concentração -->
-    <section class="card-bloco">
-      <div class="bloco-header-row">
-        <h3>Maior concentração de PM2.5 agora</h3>
-        <span class="bloco-hint">Toque para inspecionar</span>
-      </div>
-      <div id="ranking-lista" class="ranking-lista">
-        <span class="timestamp">Calculando ranking...</span>
-      </div>
-    </section>
-
-    <!-- Orientações por perfil -->
-    <section class="card-bloco">
-      <div class="bloco-header">
-        <h3>Recomendações por Perfil</h3>
-        <p class="bloco-sub">Selecione o grupo para ver as medidas indicadas hoje</p>
-      </div>
-      <div class="tabs-perfil" role="tablist">
-        <button class="tab-btn active" data-perfil="geral" type="button">Geral</button>
-        <button class="tab-btn" data-perfil="sensiveis" type="button">Crianças e Idosos</button>
-        <button class="tab-btn" data-perfil="respiratorio" type="button">Asma / Rinite</button>
-        <button class="tab-btn" data-perfil="externo" type="button">Trabalho na Rua</button>
-      </div>
-      <div id="lista-cuidados" class="cuidados-box"></div>
-    </section>
-
-    <!-- Escala de referência -->
-    <section class="card-bloco">
-      <div class="bloco-header">
-        <h3>Faixas de Referência (PM2.5 em µg/m³)</h3>
-        <p class="bloco-sub">Microgramas de partículas finas por metro cúbico de ar</p>
-      </div>
-      <div class="escala-lista">
-        <div class="escala-item"><span class="dot bom"></span><span><strong>Bom (0–15):</strong> Ar limpo, sem restrições.</span></div>
-        <div class="escala-item"><span class="dot moderado"></span><span><strong>Moderado (15–35):</strong> Fumaça leve; atenção a pessoas sensíveis.</span></div>
-        <div class="escala-item"><span class="dot ruim"></span><span><strong>Ruim (35–55):</strong> Fumaça elevada; pode irritar olhos e garganta.</span></div>
-        <div class="escala-item"><span class="dot pessimo"></span><span><strong>Péssimo (55–150):</strong> Fumaça densa; use máscara PFF2/N95 fora de casa.</span></div>
-        <div class="escala-item"><span class="dot critico"></span><span><strong>Crítico (&gt;150):</strong> Emergência ambiental; evite sair de casa.</span></div>
-      </div>
-    </section>
+        <!-- Escala -->
+        <section class="card-bloco" aria-label="Faixas de referência">
+          <div class="bloco-header">
+            <h3>Faixas de referência</h3>
+            <p class="bloco-sub">PM2.5 em µg/m³ (partículas finas por metro cúbico de ar)</p>
+          </div>
+          <div class="escala-lista">
+            <div class="escala-item"><span class="dot bom"></span><span><strong>Bom (0–15):</strong> ar limpo, sem restrições.</span></div>
+            <div class="escala-item"><span class="dot moderado"></span><span><strong>Moderado (15–35):</strong> fumaça leve; atenção a pessoas sensíveis.</span></div>
+            <div class="escala-item"><span class="dot ruim"></span><span><strong>Ruim (35–55):</strong> fumaça elevada; pode irritar olhos e garganta.</span></div>
+            <div class="escala-item"><span class="dot pessimo"></span><span><strong>Péssimo (55–150):</strong> fumaça densa; use máscara PFF2/N95 fora de casa.</span></div>
+            <div class="escala-item"><span class="dot critico"></span><span><strong>Crítico (&gt;150):</strong> emergência ambiental; evite sair de casa.</span></div>
+          </div>
+        </section>
+      </aside>
+    </div>
   </main>
 
   <footer class="footer">
     <div class="container">
-      <p>Fontes: Open-Meteo (qualidade do ar e clima) • NASA FIRMS (focos ativos). Em caso de falta de ar, procure uma UBS ou SPA/UPA.</p>
+      <p><strong>Fontes:</strong> Open-Meteo / CAMS (qualidade do ar e clima) • NASA FIRMS (focos ativos).</p>
+      <p>Os valores de qualidade do ar vêm de modelo atmosférico, não de sensores locais, e podem diferir da medição no seu bairro. Este painel é informativo e não substitui orientação médica ou da Defesa Civil. Em caso de falta de ar, procure uma UBS ou SPA/UPA.</p>
     </div>
   </footer>
 

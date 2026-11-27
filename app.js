@@ -1,3 +1,9 @@
+"use strict";
+
+/* ==========================================================================
+   Alerta Fumaça AM — app.js
+   ========================================================================== */
+
 const MUNICIPIOS_AM = [
   { nome: "Alvarães", lat: -3.2166, lon: -64.8135 },
   { nome: "Amaturá", lat: -3.3668, lon: -68.2096 },
@@ -63,180 +69,86 @@ const MUNICIPIOS_AM = [
   { nome: "Urucurituba", lat: -3.1333, lon: -57.7333 }
 ];
 
-// Cole aqui a chave gratuita obtida em https://firms.modaps.eosdis.nasa.gov/api/map_key/
+/* ---------- Configuração ---------- */
+
+// Chave gratuita: https://firms.modaps.eosdis.nasa.gov/api/map_key/
+// Atenção: em site estático a chave fica visível a quem abrir o código-fonte.
 const FIRMS_MAP_KEY = "SUA_MAP_KEY_AQUI";
 const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
+const RAIO_MAPA_KM = 350;
 const TAMANHO_LOTE = 20;
 
-const CACHE_KEY = "alerta_fumaca_am_cache_v14";
+const CACHE_KEY = "alerta_fumaca_am_cache_v15";
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const AUTO_REFRESH_MS = 15 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 15000;
 
-const inputBusca = document.getElementById("busca-municipio");
-const btnLimparBusca = document.getElementById("btn-limpar-busca");
-const listaSugestoes = document.getElementById("sugestoes-municipio");
-const selectMunicipio = document.getElementById("municipio-select");
-const btnAtualizar = document.getElementById("btn-atualizar");
-const btnWhatsapp = document.getElementById("btn-whatsapp");
-const statusFeedback = document.getElementById("status-feedback");
-const painelPrincipal = document.getElementById("painel-principal");
-const rankingLista = document.getElementById("ranking-lista");
+const CORES_CLASSE = {
+  bom: "#10b981",
+  moderado: "#f59e0b",
+  ruim: "#f97316",
+  pessimo: "#ef4444",
+  critico: "#a855f7"
+};
+
+const ROTULOS_CLASSE = {
+  bom: "Bom",
+  moderado: "Moderado",
+  ruim: "Ruim",
+  pessimo: "Péssimo",
+  critico: "Crítico"
+};
+
+/* ---------- Elementos ---------- */
+
+const $ = (id) => document.getElementById(id);
+
+const inputBusca = $("busca-municipio");
+const btnLimparBusca = $("btn-limpar-busca");
+const listaSugestoes = $("sugestoes-municipio");
+const selectMunicipio = $("municipio-select");
+const btnAtualizar = $("btn-atualizar");
+const btnLocalizar = $("btn-localizar");
+const btnWhatsapp = $("btn-whatsapp");
+const btnCopiar = $("btn-copiar");
+const statusFeedback = $("status-feedback");
+const painelPrincipal = $("painel-principal");
+const rankingLista = $("ranking-lista");
+
+/* ---------- Estado ---------- */
 
 let leiturasPorMunicipio = {};
 let climaPorMunicipio = {};
-let focosAtivosAM = null;
+let focosAtivosAM = [];
+let focosStatus = "carregando"; // carregando | sem-chave | ok | erro
 let municipioSelecionadoNome = "Manaus";
 let perfilAtivo = "geral";
+let ultimaAtualizacaoTs = 0;
+let carregandoAr = false;
+let timerFeedback = null;
 
-// Instâncias do mapa Leaflet
 let mapaLeaflet = null;
 let camadaFocos = null;
 let camadaCalorClima = null;
+let camadaPm = null;
 let marcadorMunicipio = null;
 let circuloRaio = null;
 
-function inicializarMapa() {
-  const elMapa = document.getElementById("mapa-focos");
-  if (typeof L === "undefined" || !elMapa || mapaLeaflet) return;
+/* ---------- Utilitários ---------- */
 
-  const inicial = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome) || MUNICIPIOS_AM[0];
-  mapaLeaflet = L.map("mapa-focos", { zoomControl: true }).setView([inicial.lat, inicial.lon], 7);
-
-  L.tileLayer(
-    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-    {
-      attribution: "Tiles &copy; Esri",
-      maxZoom: 18
-    }
-  ).addTo(mapaLeaflet);
-
-  camadaCalorClima = L.layerGroup().addTo(mapaLeaflet);
-  camadaFocos = L.layerGroup().addTo(mapaLeaflet);
-  atualizarMapaMunicipioEFocos();
-
-  if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => {
-      if (mapaLeaflet) mapaLeaflet.invalidateSize();
-    });
-    ro.observe(elMapa);
-  }
+function escaparHtml(valor) {
+  return String(valor)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function corPorTemperatura(tempC) {
-  if (tempC >= 35) return "#dc2626";
-  if (tempC >= 31) return "#f97316";
-  if (tempC >= 27) return "#facc15";
-  return "#38bdf8";
-}
-
-function grauParaDirecao(graus) {
-  if (typeof graus !== "number" || Number.isNaN(graus)) return "--";
-  const dirs = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"];
-  return dirs[Math.round(graus / 45) % 8];
-}
-
-function corPorFrp(frp) {
-  if (frp >= 80) return "#ef4444";
-  if (frp >= 20) return "#f97316";
-  return "#facc15";
-}
-
-function atualizarMapaMunicipioEFocos() {
-  if (!mapaLeaflet || !camadaFocos || !camadaCalorClima) return;
-
-  const munObj = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome);
-  if (!munObj) return;
-
-  mapaLeaflet.panTo([munObj.lat, munObj.lon]);
-  mapaLeaflet.invalidateSize();
-
-  if (marcadorMunicipio) mapaLeaflet.removeLayer(marcadorMunicipio);
-  if (circuloRaio) mapaLeaflet.removeLayer(circuloRaio);
-
-  const climaAtual = climaPorMunicipio[munObj.nome];
-  const infoClimaPopup = climaAtual
-    ? `<br>Temp: <strong>${climaAtual.temp.toFixed(1)}°C</strong> • Vento: ${climaAtual.vento.toFixed(0)} km/h (${grauParaDirecao(climaAtual.dirVento)})`
-    : "";
-
-  marcadorMunicipio = L.circleMarker([munObj.lat, munObj.lon], {
-    radius: 7,
-    color: "#ffffff",
-    weight: 2,
-    fillColor: "#0284c7",
-    fillOpacity: 1
-  })
-    .bindPopup(`<strong>${munObj.nome} - AM</strong>${infoClimaPopup}`)
-    .addTo(mapaLeaflet);
-
-  circuloRaio = L.circle([munObj.lat, munObj.lon], {
-    radius: RAIO_FOCO_KM * 1000,
-    color: "#0284c7",
-    weight: 2,
-    dashArray: "6 6",
-    fillColor: climaAtual ? corPorTemperatura(climaAtual.temp) : "#38bdf8",
-    fillOpacity: 0.12
-  }).addTo(mapaLeaflet);
-
-  camadaCalorClima.clearLayers();
-  MUNICIPIOS_AM.forEach((m) => {
-    const c = climaPorMunicipio[m.nome];
-    if (!c) return;
-    const dist = distanciaKm(munObj.lat, munObj.lon, m.lat, m.lon);
-    if (dist > 350) return;
-
-    const corTemp = corPorTemperatura(c.temp);
-    L.circle([m.lat, m.lon], {
-      radius: 28000,
-      color: corTemp,
-      weight: 1,
-      fillColor: corTemp,
-      fillOpacity: 0.25
-    })
-      .bindPopup(
-        `<strong>${m.nome}</strong><br>` +
-        `Temperatura: <strong>${c.temp.toFixed(1)}°C</strong><br>` +
-        `Vento: ${c.vento.toFixed(0)} km/h (de ${grauParaDirecao(c.dirVento)})`
-      )
-      .addTo(camadaCalorClima);
-  });
-
-  camadaFocos.clearLayers();
-  if (!Array.isArray(focosAtivosAM) || focosAtivosAM.length === 0) return;
-
-  focosAtivosAM.forEach((foco) => {
-    const dist = distanciaKm(munObj.lat, munObj.lon, foco.lat, foco.lon);
-    if (dist > 350) return;
-
-    const cor = corPorFrp(foco.frp);
-    const raioPx = foco.frp >= 80 ? 8 : foco.frp >= 20 ? 6 : 4.5;
-
-    L.circleMarker([foco.lat, foco.lon], {
-      radius: raioPx,
-      color: "#111827",
-      weight: 1,
-      fillColor: cor,
-      fillOpacity: 0.92
-    })
-      .bindPopup(
-        `<strong>Foco de Calor (FIRMS)</strong><br>` +
-        `Distância: ~${dist.toFixed(0)} km de ${munObj.nome}<br>` +
-        `Potência térmica (FRP): ${foco.frp.toFixed(1)} MW`
-      )
-      .addTo(camadaFocos);
-  });
-}
-
-function popularSelect() {
-  selectMunicipio.innerHTML = "";
-  MUNICIPIOS_AM.forEach((mun) => {
-    const option = document.createElement("option");
-    option.value = mun.nome;
-    option.textContent = `${mun.nome} - AM`;
-    if (mun.nome === municipioSelecionadoNome) {
-      option.selected = true;
-    }
-    selectMunicipio.appendChild(option);
-  });
+function numeroOuNulo(valor) {
+  const n = Number(valor);
+  return valor === null || valor === undefined || !Number.isFinite(n) ? null : n;
 }
 
 function normalizarTexto(texto) {
@@ -247,88 +159,83 @@ function normalizarTexto(texto) {
     .trim();
 }
 
-function atualizarSugestoesBusca() {
-  const termo = normalizarTexto(inputBusca.value);
-  btnLimparBusca.classList.toggle("hidden", inputBusca.value.length === 0);
+function distanciaKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLon = rad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
-  if (!termo) {
-    listaSugestoes.classList.add("hidden");
-    listaSugestoes.innerHTML = "";
-    return;
+function dividirEmLotes(array, tamanho) {
+  const lotes = [];
+  for (let i = 0; i < array.length; i += tamanho) {
+    lotes.push(array.slice(i, i + tamanho));
   }
+  return lotes;
+}
 
-  const encontrados = MUNICIPIOS_AM.filter((m) =>
-    normalizarTexto(m.nome).includes(termo)
-  ).slice(0, 8);
+function obterMunicipio(nome) {
+  return MUNICIPIOS_AM.find((m) => m.nome === nome);
+}
 
-  if (encontrados.length === 0) {
-    listaSugestoes.innerHTML = `<div class="sugestao-item">Nenhum município encontrado</div>`;
-    listaSugestoes.classList.remove("hidden");
-    return;
+function grauParaDirecao(graus) {
+  if (typeof graus !== "number" || Number.isNaN(graus)) return "--";
+  const dirs = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"];
+  return dirs[Math.round(graus / 45) % 8];
+}
+
+function corPorTemperatura(tempC) {
+  if (tempC >= 35) return "#dc2626";
+  if (tempC >= 31) return "#f97316";
+  if (tempC >= 27) return "#facc15";
+  return "#38bdf8";
+}
+
+function corPorFrp(frp) {
+  if (frp >= 80) return "#ef4444";
+  if (frp >= 20) return "#f97316";
+  return "#facc15";
+}
+
+async function fetchComTimeout(url, tentativas = 2) {
+  let ultimoErro;
+  for (let i = 0; i < tentativas; i++) {
+    const controlador = new AbortController();
+    const timer = setTimeout(() => controlador.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const resp = await fetch(url, { signal: controlador.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp;
+    } catch (erro) {
+      ultimoErro = erro;
+      if (i < tentativas - 1) await new Promise((r) => setTimeout(r, 800));
+    } finally {
+      clearTimeout(timer);
+    }
   }
-
-  listaSugestoes.innerHTML = encontrados
-    .map((m) => {
-      const dado = leiturasPorMunicipio[m.nome];
-      const badge = dado ? `<span>${dado.pm25} µg/m³</span>` : `<span>AM</span>`;
-      return `
-        <button type="button" class="sugestao-item" data-nome="${m.nome}">
-          <strong>${m.nome}</strong>
-          ${badge}
-        </button>
-      `;
-    })
-    .join("");
-
-  listaSugestoes.classList.remove("hidden");
-
-  listaSugestoes.querySelectorAll(".sugestao-item[data-nome]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selecionarMunicipio(btn.dataset.nome);
-      inputBusca.value = btn.dataset.nome;
-      listaSugestoes.classList.add("hidden");
-    });
-  });
+  throw ultimoErro;
 }
 
-function selecionarMunicipio(nome) {
-  if (!nome) return;
-  municipioSelecionadoNome = nome;
-  selectMunicipio.value = nome;
-  renderizarPainelPrincipal();
+function mostrarAviso(texto, tipo = "erro", duracaoMs = 0) {
+  clearTimeout(timerFeedback);
+  statusFeedback.textContent = texto;
+  statusFeedback.classList.toggle("info", tipo === "info");
+  statusFeedback.classList.remove("hidden");
+  if (duracaoMs > 0) {
+    timerFeedback = setTimeout(() => statusFeedback.classList.add("hidden"), duracaoMs);
+  }
 }
 
-function calcularPosicaoEscalaPercentual(pm25) {
-  const v = Math.max(0, Number(pm25) || 0);
-  if (v <= 15) return Math.min(20, (v / 15) * 20);
-  if (v <= 35) return 20 + ((v - 15) / 20) * 20;
-  if (v <= 55) return 40 + ((v - 35) / 20) * 20;
-  if (v <= 150) return 60 + ((v - 55) / 95) * 20;
-  return Math.min(98, 80 + ((v - 150) / 150) * 18);
+function ocultarAviso() {
+  clearTimeout(timerFeedback);
+  statusFeedback.classList.add("hidden");
 }
 
-function descreverMetricasSimples(pm25, pm10, co) {
-  const explicaPm25 =
-    pm25 <= 15
-      ? "Pouquíssimas partículas finas — ar limpo e sem fumaça acumulada."
-      : pm25 <= 35
-      ? "Fumaça fina leve — pode incomodar pessoas alérgicas ou sensíveis."
-      : pm25 <= 55
-      ? "Fumaça fina elevada — pode causar ardor nos olhos, nariz e garganta."
-      : "Fumaça fina alta — risco aumentado de falta de ar e crise respiratória.";
-
-  const explicaPm10 =
-    pm10 <= 50
-      ? "Poeira, poeira de solo e fuligem em nível baixo ou moderado."
-      : "Poeira e fuligem em alta — partículas maiores que irritam as vias aéreas.";
-
-  const explicaCo =
-    co < 400
-      ? "Gás de queima (monóxido de carbono) em nível baixo."
-      : "Gás de queima elevado — sinal frequente de fumaça de queimadas próxima.";
-
-  return { explicaPm25, explicaPm10, explicaCo };
-}
+/* ---------- Classificação do ar ---------- */
 
 function classificarAr(pm25) {
   if (pm25 <= 15) {
@@ -472,39 +379,315 @@ function classificarAr(pm25) {
   };
 }
 
-function calcularTendencia(pmAtual, hourlySlice) {
-  if (!Array.isArray(hourlySlice) || hourlySlice.length < 7) {
-    return "Estável";
-  }
-  const pmFuturo = hourlySlice[6] ?? pmAtual;
-  const diferenca = pmFuturo - pmAtual;
+function descreverMetricasSimples(pm25, pm10, co) {
+  const explicaPm25 =
+    pm25 <= 15
+      ? "Pouquíssimas partículas finas — ar limpo e sem fumaça acumulada."
+      : pm25 <= 35
+      ? "Fumaça fina leve — pode incomodar pessoas alérgicas ou sensíveis."
+      : pm25 <= 55
+      ? "Fumaça fina elevada — pode causar ardor nos olhos, nariz e garganta."
+      : "Fumaça fina alta — risco aumentado de falta de ar e crise respiratória.";
 
+  const explicaPm10 =
+    pm10 <= 50
+      ? "Poeira, poeira de solo e fuligem em nível baixo ou moderado."
+      : "Poeira e fuligem em alta — partículas maiores que irritam as vias aéreas.";
+
+  const explicaCo =
+    co < 400
+      ? "Gás de queima (monóxido de carbono) em nível baixo."
+      : "Gás de queima elevado — sinal frequente de fumaça de queimadas próxima.";
+
+  return { explicaPm25, explicaPm10, explicaCo };
+}
+
+function calcularPosicaoEscalaPercentual(pm25) {
+  const v = Math.max(0, Number(pm25) || 0);
+  if (v <= 15) return Math.min(20, (v / 15) * 20);
+  if (v <= 35) return 20 + ((v - 15) / 20) * 20;
+  if (v <= 55) return 40 + ((v - 35) / 20) * 20;
+  if (v <= 150) return 60 + ((v - 55) / 95) * 20;
+  return Math.min(98, 80 + ((v - 150) / 150) * 18);
+}
+
+function calcularTendencia(pmAtual, hourlySlice) {
+  if (!Array.isArray(hourlySlice) || hourlySlice.length < 7) return "Estável";
+  const pmFuturo = numeroOuNulo(hourlySlice[6]);
+  if (pmFuturo === null) return "Estável";
+  const diferenca = pmFuturo - pmAtual;
   if (diferenca > 5) return `Piora (+${diferenca.toFixed(0)} µg/m³)`;
   if (diferenca < -5) return `Melhora (${diferenca.toFixed(0)} µg/m³)`;
   return "Estável";
 }
 
-function distanciaKm(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const paraRad = (deg) => (deg * Math.PI) / 180;
-  const dLat = paraRad(lat2 - lat1);
-  const dLon = paraRad(lon2 - lon1);
+/* ---------- Mapa ---------- */
 
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(paraRad(lat1)) *
-      Math.cos(paraRad(lat2)) *
-      Math.sin(dLon / 2) *
-      Math.sin(dLon / 2);
+function inicializarMapa() {
+  const elMapa = $("mapa-focos");
+  if (typeof L === "undefined" || !elMapa || mapaLeaflet) return;
 
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const inicial = obterMunicipio(municipioSelecionadoNome) || MUNICIPIOS_AM[0];
+  mapaLeaflet = L.map("mapa-focos", { zoomControl: true }).setView([inicial.lat, inicial.lon], 7);
+
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+    attribution: "&copy; OpenStreetMap &copy; CARTO",
+    subdomains: "abcd",
+    maxZoom: 18
+  }).addTo(mapaLeaflet);
+
+  camadaPm = L.layerGroup().addTo(mapaLeaflet);
+  camadaCalorClima = L.layerGroup().addTo(mapaLeaflet);
+  camadaFocos = L.layerGroup().addTo(mapaLeaflet);
+
+  L.control
+    .layers(
+      null,
+      {
+        "Focos de calor": camadaFocos,
+        "PM2.5 por município": camadaPm,
+        "Temperatura": camadaCalorClima
+      },
+      { collapsed: true, position: "topright" }
+    )
+    .addTo(mapaLeaflet);
+
+  atualizarMapaMunicipioEFocos();
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => mapaLeaflet && mapaLeaflet.invalidateSize()).observe(elMapa);
+  }
 }
+
+function atualizarMapaMunicipioEFocos() {
+  if (!mapaLeaflet || !camadaFocos || !camadaCalorClima || !camadaPm) return;
+
+  const munObj = obterMunicipio(municipioSelecionadoNome);
+  if (!munObj) return;
+
+  mapaLeaflet.panTo([munObj.lat, munObj.lon]);
+  mapaLeaflet.invalidateSize();
+
+  if (marcadorMunicipio) mapaLeaflet.removeLayer(marcadorMunicipio);
+  if (circuloRaio) mapaLeaflet.removeLayer(circuloRaio);
+
+  const climaAtual = climaPorMunicipio[munObj.nome];
+  const leitura = leiturasPorMunicipio[munObj.nome];
+  const infoClima = climaAtual
+    ? `<br>Temp: <strong>${climaAtual.temp.toFixed(1)}°C</strong> • Vento: ${climaAtual.vento.toFixed(0)} km/h (de ${grauParaDirecao(climaAtual.dirVento)})`
+    : "";
+  const infoPm = leitura ? `<br>PM2.5: <strong>${leitura.pm25} µg/m³</strong>` : "";
+
+  marcadorMunicipio = L.circleMarker([munObj.lat, munObj.lon], {
+    radius: 8,
+    color: "#ffffff",
+    weight: 2,
+    fillColor: "#0284c7",
+    fillOpacity: 1
+  })
+    .bindPopup(`<strong>${escaparHtml(munObj.nome)} - AM</strong>${infoPm}${infoClima}`)
+    .addTo(mapaLeaflet);
+
+  circuloRaio = L.circle([munObj.lat, munObj.lon], {
+    radius: RAIO_FOCO_KM * 1000,
+    color: "#0a6ebd",
+    weight: 2,
+    dashArray: "6 6",
+    fillColor: climaAtual ? corPorTemperatura(climaAtual.temp) : "#38bdf8",
+    fillOpacity: 0.1,
+    interactive: false
+  }).addTo(mapaLeaflet);
+
+  // Camada de PM2.5 por município
+  camadaPm.clearLayers();
+  MUNICIPIOS_AM.forEach((m) => {
+    const d = leiturasPorMunicipio[m.nome];
+    if (!d || m.nome === munObj.nome) return;
+    if (distanciaKm(munObj.lat, munObj.lon, m.lat, m.lon) > RAIO_MAPA_KM) return;
+
+    L.circleMarker([m.lat, m.lon], {
+      radius: 6,
+      color: "#0b1220",
+      weight: 1,
+      fillColor: CORES_CLASSE[d.classificacao.corDot],
+      fillOpacity: 0.95
+    })
+      .bindPopup(
+        `<strong>${escaparHtml(m.nome)}</strong><br>PM2.5: <strong>${d.pm25} µg/m³</strong><br>${escaparHtml(d.classificacao.titulo)}`
+      )
+      .addTo(camadaPm);
+  });
+
+  // Camada de temperatura/vento
+  camadaCalorClima.clearLayers();
+  MUNICIPIOS_AM.forEach((m) => {
+    const c = climaPorMunicipio[m.nome];
+    if (!c) return;
+    if (distanciaKm(munObj.lat, munObj.lon, m.lat, m.lon) > RAIO_MAPA_KM) return;
+
+    const corTemp = corPorTemperatura(c.temp);
+    L.circle([m.lat, m.lon], {
+      radius: 28000,
+      color: corTemp,
+      weight: 1,
+      fillColor: corTemp,
+      fillOpacity: 0.22
+    })
+      .bindPopup(
+        `<strong>${escaparHtml(m.nome)}</strong><br>` +
+          `Temperatura: <strong>${c.temp.toFixed(1)}°C</strong><br>` +
+          `Vento: ${c.vento.toFixed(0)} km/h (de ${grauParaDirecao(c.dirVento)})`
+      )
+      .addTo(camadaCalorClima);
+  });
+
+  // Camada de focos
+  camadaFocos.clearLayers();
+  if (!Array.isArray(focosAtivosAM) || focosAtivosAM.length === 0) return;
+
+  focosAtivosAM.forEach((foco) => {
+    const dist = distanciaKm(munObj.lat, munObj.lon, foco.lat, foco.lon);
+    if (dist > RAIO_MAPA_KM) return;
+
+    L.circleMarker([foco.lat, foco.lon], {
+      radius: foco.frp >= 80 ? 8 : foco.frp >= 20 ? 6 : 4.5,
+      color: "#111827",
+      weight: 1,
+      fillColor: corPorFrp(foco.frp),
+      fillOpacity: 0.92
+    })
+      .bindPopup(
+        `<strong>Foco de Calor (FIRMS)</strong><br>` +
+          `Distância: ~${dist.toFixed(0)} km de ${escaparHtml(munObj.nome)}<br>` +
+          `Potência térmica (FRP): ${foco.frp.toFixed(1)} MW`
+      )
+      .addTo(camadaFocos);
+  });
+}
+
+/* ---------- Seleção e busca ---------- */
+
+function popularSelect() {
+  selectMunicipio.innerHTML = "";
+  MUNICIPIOS_AM.forEach((mun) => {
+    const option = document.createElement("option");
+    option.value = mun.nome;
+    option.textContent = `${mun.nome} - AM`;
+    option.selected = mun.nome === municipioSelecionadoNome;
+    selectMunicipio.appendChild(option);
+  });
+}
+
+function fecharSugestoes() {
+  listaSugestoes.classList.add("hidden");
+  inputBusca.setAttribute("aria-expanded", "false");
+}
+
+function atualizarSugestoesBusca() {
+  const termo = normalizarTexto(inputBusca.value);
+  btnLimparBusca.classList.toggle("hidden", inputBusca.value.length === 0);
+
+  if (!termo) {
+    fecharSugestoes();
+    listaSugestoes.innerHTML = "";
+    return;
+  }
+
+  const encontrados = MUNICIPIOS_AM
+    .filter((m) => normalizarTexto(m.nome).includes(termo))
+    .sort((a, b) => {
+      // Quem começa com o termo vem primeiro
+      const aIni = normalizarTexto(a.nome).startsWith(termo) ? 0 : 1;
+      const bIni = normalizarTexto(b.nome).startsWith(termo) ? 0 : 1;
+      return aIni - bIni || a.nome.localeCompare(b.nome, "pt-BR");
+    })
+    .slice(0, 8);
+
+  if (encontrados.length === 0) {
+    listaSugestoes.innerHTML = `<div class="sugestao-item sugestao-vazia">Nenhum município encontrado</div>`;
+  } else {
+    listaSugestoes.innerHTML = encontrados
+      .map((m) => {
+        const dado = leiturasPorMunicipio[m.nome];
+        const valor = dado
+          ? `<span class="sugestao-valor"><span class="dot ${dado.classificacao.corDot}"></span>${dado.pm25} µg/m³</span>`
+          : `<span class="sugestao-valor">AM</span>`;
+        return `
+          <button type="button" class="sugestao-item" role="option" data-nome="${escaparHtml(m.nome)}">
+            <strong>${escaparHtml(m.nome)}</strong>
+            ${valor}
+          </button>`;
+      })
+      .join("");
+  }
+
+  listaSugestoes.classList.remove("hidden");
+  inputBusca.setAttribute("aria-expanded", "true");
+}
+
+function escolherDaBusca(nome) {
+  selecionarMunicipio(nome);
+  inputBusca.value = nome;
+  btnLimparBusca.classList.remove("hidden");
+  fecharSugestoes();
+}
+
+function selecionarMunicipio(nome) {
+  if (!nome || !obterMunicipio(nome)) return;
+  municipioSelecionadoNome = nome;
+  selectMunicipio.value = nome;
+  renderizarPainelPrincipal();
+}
+
+function usarLocalizacao() {
+  if (!navigator.geolocation) {
+    mostrarAviso("Seu navegador não permite obter a localização.", "erro", 6000);
+    return;
+  }
+
+  btnLocalizar.disabled = true;
+  btnLocalizar.textContent = "Buscando...";
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const { latitude, longitude } = pos.coords;
+      let maisProximo = null;
+      let menor = Infinity;
+      MUNICIPIOS_AM.forEach((m) => {
+        const d = distanciaKm(latitude, longitude, m.lat, m.lon);
+        if (d < menor) {
+          menor = d;
+          maisProximo = m;
+        }
+      });
+
+      btnLocalizar.disabled = false;
+      btnLocalizar.textContent = "Perto de mim";
+
+      if (!maisProximo) return;
+      if (menor > 400) {
+        mostrarAviso("Sua localização parece estar fora do Amazonas. Escolha um município manualmente.", "info", 7000);
+        return;
+      }
+      selecionarMunicipio(maisProximo.nome);
+      mostrarAviso(`Município mais próximo de você: ${maisProximo.nome} (~${menor.toFixed(0)} km).`, "info", 5000);
+    },
+    () => {
+      btnLocalizar.disabled = false;
+      btnLocalizar.textContent = "Perto de mim";
+      mostrarAviso("Não foi possível obter sua localização. Verifique a permissão do navegador.", "erro", 6000);
+    },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+  );
+}
+
+/* ---------- Focos de calor (NASA FIRMS) ---------- */
 
 function parsearCsvFirms(csvTexto) {
   const linhas = csvTexto.trim().split(/\r?\n/);
   if (linhas.length < 2) return [];
 
-  const cabecalhos = linhas[0].split(",");
+  const cabecalhos = linhas[0].split(",").map((c) => c.trim());
   const idxLat = cabecalhos.indexOf("latitude");
   const idxLon = cabecalhos.indexOf("longitude");
   const idxFrp = cabecalhos.indexOf("frp");
@@ -525,66 +708,26 @@ function parsearCsvFirms(csvTexto) {
 
 async function carregarFocosFirms() {
   if (!FIRMS_MAP_KEY || FIRMS_MAP_KEY === "SUA_MAP_KEY_AQUI") {
-    focosAtivosAM = null;
-    atualizarResumoFocos();
-    atualizarMapaMunicipioEFocos();
-    return;
-  }
-
-  const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${FIRMS_MAP_KEY}/VIIRS_NOAA20_NRT/${FIRMS_BBOX_AM}/1`;
-
-  try {
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const csv = await resp.text();
-    focosAtivosAM = parsearCsvFirms(csv);
-  } catch {
     focosAtivosAM = [];
+    focosStatus = "sem-chave";
+  } else {
+    const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${FIRMS_MAP_KEY}/VIIRS_NOAA20_NRT/${FIRMS_BBOX_AM}/1`;
+    try {
+      const resp = await fetchComTimeout(url);
+      focosAtivosAM = parsearCsvFirms(await resp.text());
+      focosStatus = "ok";
+    } catch {
+      focosAtivosAM = [];
+      focosStatus = "erro";
+    }
   }
 
   atualizarResumoFocos();
   atualizarMapaMunicipioEFocos();
 }
 
-async function carregarClimaEVentoLotes() {
-  try {
-    const lotes = dividirEmLotes(MUNICIPIOS_AM, TAMANHO_LOTE);
-    const resultados = await Promise.all(
-      lotes.map(async (lote) => {
-        const lats = lote.map((m) => m.lat).join(",");
-        const lons = lote.map((m) => m.lon).join(",");
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=America%2FManaus`;
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const json = await resp.json();
-        return Array.isArray(json) ? json : [json];
-      })
-    );
-
-    const mapaClima = {};
-    lotes.forEach((lote, idxLote) => {
-      const lista = resultados[idxLote] || [];
-      lote.forEach((mun, idxMun) => {
-        const item = lista[idxMun];
-        if (!item || !item.current) return;
-        mapaClima[mun.nome] = {
-          temp: Number(item.current.temperature_2m ?? 0),
-          vento: Number(item.current.wind_speed_10m ?? 0),
-          dirVento: Number(item.current.wind_direction_10m ?? 0)
-        };
-      });
-    });
-
-    climaPorMunicipio = mapaClima;
-    atualizarResumoFocos();
-    atualizarMapaMunicipioEFocos();
-  } catch {
-    // Mantém mapa funcional mesmo se o endpoint meteorológico falhar
-  }
-}
-
 function obterEstatisticasFocos(munObj) {
-  if (!munObj || focosAtivosAM === null || focosAtivosAM.length === 0) {
+  if (!munObj || focosAtivosAM.length === 0) {
     return { dentroDoRaio: 0, menorDistancia: null, frpTotal: 0 };
   }
 
@@ -609,24 +752,29 @@ function obterEstatisticasFocos(munObj) {
 }
 
 function atualizarResumoFocos() {
-  const elResumo = document.getElementById("resumo-focos");
-  if (!elResumo) return;
-
-  const munObj = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome);
-  if (!munObj) return;
+  const elResumo = $("resumo-focos");
+  const munObj = obterMunicipio(municipioSelecionadoNome);
+  if (!elResumo || !munObj) return;
 
   const clima = climaPorMunicipio[munObj.nome];
   const trechoClima = clima
-    ? ` • ${clima.temp.toFixed(1)}°C, vento ${clima.vento.toFixed(0)} km/h (${grauParaDirecao(clima.dirVento)})`
+    ? ` • ${clima.temp.toFixed(1)}°C, vento ${clima.vento.toFixed(0)} km/h (de ${grauParaDirecao(clima.dirVento)})`
     : "";
 
-  if (focosAtivosAM === null) {
-    elResumo.textContent = `Queimadas a ${RAIO_FOCO_KM} km: adicione sua MAP_KEY no app.js${trechoClima}.`;
+  if (focosStatus === "carregando") {
+    elResumo.textContent = `Carregando focos de calor${trechoClima}`;
     return;
   }
-
+  if (focosStatus === "sem-chave") {
+    elResumo.textContent = `Focos de calor indisponíveis: configure a MAP_KEY do NASA FIRMS no app.js${trechoClima}.`;
+    return;
+  }
+  if (focosStatus === "erro") {
+    elResumo.textContent = `Não foi possível consultar os focos de calor agora${trechoClima}.`;
+    return;
+  }
   if (focosAtivosAM.length === 0) {
-    elResumo.textContent = `Queimadas a ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum foco recente${trechoClima}.`;
+    elResumo.textContent = `Queimadas a ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum foco nas últimas 24 h${trechoClima}.`;
     return;
   }
 
@@ -638,6 +786,48 @@ function atualizarResumoFocos() {
     `Queimadas a ${RAIO_FOCO_KM} km de ${munObj.nome}: ${dentroDoRaio} ` +
     `(mais perto ~${distTexto})${frpTexto}${trechoClima}.`;
 }
+
+/* ---------- Clima e vento ---------- */
+
+async function carregarClimaEVentoLotes() {
+  try {
+    const lotes = dividirEmLotes(MUNICIPIOS_AM, TAMANHO_LOTE);
+    const resultados = await Promise.all(
+      lotes.map(async (lote) => {
+        const lats = lote.map((m) => m.lat).join(",");
+        const lons = lote.map((m) => m.lon).join(",");
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=America%2FManaus`;
+        const resp = await fetchComTimeout(url);
+        const json = await resp.json();
+        return Array.isArray(json) ? json : [json];
+      })
+    );
+
+    const mapaClima = {};
+    lotes.forEach((lote, idxLote) => {
+      const lista = resultados[idxLote] || [];
+      lote.forEach((mun, idxMun) => {
+        const item = lista[idxMun];
+        if (!item || !item.current) return;
+        const temp = numeroOuNulo(item.current.temperature_2m);
+        if (temp === null) return;
+        mapaClima[mun.nome] = {
+          temp,
+          vento: numeroOuNulo(item.current.wind_speed_10m) ?? 0,
+          dirVento: numeroOuNulo(item.current.wind_direction_10m) ?? 0
+        };
+      });
+    });
+
+    climaPorMunicipio = mapaClima;
+    atualizarResumoFocos();
+    atualizarMapaMunicipioEFocos();
+  } catch {
+    // O restante do painel continua funcionando sem clima
+  }
+}
+
+/* ---------- Qualidade do ar (Open-Meteo / CAMS) ---------- */
 
 function lerCache(ignorarExpiracao = false) {
   try {
@@ -654,21 +844,10 @@ function lerCache(ignorarExpiracao = false) {
 
 function salvarCache(dadosMapa) {
   try {
-    localStorage.setItem(
-      CACHE_KEY,
-      JSON.stringify({ timestamp: Date.now(), dados: dadosMapa })
-    );
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), dados: dadosMapa }));
   } catch {
     // Ignora falha de armazenamento
   }
-}
-
-function dividirEmLotes(array, tamanho) {
-  const lotes = [];
-  for (let i = 0; i < array.length; i += tamanho) {
-    lotes.push(array.slice(i, i + tamanho));
-  }
-  return lotes;
 }
 
 async function consultarLoteOpenMeteo(lote) {
@@ -676,27 +855,34 @@ async function consultarLoteOpenMeteo(lote) {
   const lons = lote.map((m) => m.lon).join(",");
   const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lons}&current=pm2_5,pm10,carbon_monoxide&hourly=pm2_5&forecast_days=1&timezone=America%2FManaus`;
 
-  const resposta = await fetch(url);
-  if (!resposta.ok) {
-    throw new Error(`Erro HTTP: ${resposta.status}`);
-  }
+  const resposta = await fetchComTimeout(url);
   const json = await resposta.json();
   return Array.isArray(json) ? json : [json];
 }
 
+function definirCarregando(ativo) {
+  painelPrincipal.classList.toggle("is-loading", ativo);
+  btnAtualizar.disabled = ativo;
+  btnAtualizar.textContent = ativo ? "Atualizando..." : "Atualizar";
+}
+
 async function carregarTodosMunicipios(forcarRede = false) {
-  statusFeedback.classList.add("hidden");
+  if (carregandoAr) return;
+  ocultarAviso();
 
   if (!forcarRede) {
     const cacheValido = lerCache(false);
     if (cacheValido && cacheValido.dados && Object.keys(cacheValido.dados).length > 0) {
       leiturasPorMunicipio = cacheValido.dados;
+      ultimaAtualizacaoTs = cacheValido.timestamp;
       renderizarTudo(cacheValido.timestamp, true);
       return;
     }
   }
 
-  document.getElementById("ultima-atualizacao").textContent = "Atualizando...";
+  carregandoAr = true;
+  definirCarregando(true);
+  $("ultima-atualizacao").textContent = "Atualizando...";
 
   try {
     const lotes = dividirEmLotes(MUNICIPIOS_AM, TAMANHO_LOTE);
@@ -710,10 +896,12 @@ async function carregarTodosMunicipios(forcarRede = false) {
         const item = respostas[idxMun];
         if (!item || !item.current) return;
 
-        const pm25 = Number(item.current.pm2_5.toFixed(1));
-        const pm10 = Number(item.current.pm10.toFixed(1));
-        const co = Number(item.current.carbon_monoxide.toFixed(0));
-        const classificacao = classificarAr(pm25);
+        const pm25Bruto = numeroOuNulo(item.current.pm2_5);
+        if (pm25Bruto === null) return;
+
+        const pm25 = Number(pm25Bruto.toFixed(1));
+        const pm10 = Number((numeroOuNulo(item.current.pm10) ?? 0).toFixed(1));
+        const co = Number((numeroOuNulo(item.current.carbon_monoxide) ?? 0).toFixed(0));
 
         let sliceFuturo = [];
         if (item.hourly && Array.isArray(item.hourly.time) && Array.isArray(item.hourly.pm2_5)) {
@@ -727,92 +915,130 @@ async function carregarTodosMunicipios(forcarRede = false) {
           pm25,
           pm10,
           co,
-          classificacao,
+          classificacao: classificarAr(pm25),
           tendencia: calcularTendencia(pm25, sliceFuturo)
         };
       });
     });
 
+    if (Object.keys(mapa).length === 0) throw new Error("Resposta sem dados");
+
     leiturasPorMunicipio = mapa;
-    const agoraTs = Date.now();
+    ultimaAtualizacaoTs = Date.now();
     salvarCache(leiturasPorMunicipio);
-    renderizarTudo(agoraTs, false);
+    renderizarTudo(ultimaAtualizacaoTs, false);
   } catch {
     const cacheFallback = lerCache(true);
     if (cacheFallback && cacheFallback.dados && Object.keys(cacheFallback.dados).length > 0) {
       leiturasPorMunicipio = cacheFallback.dados;
+      ultimaAtualizacaoTs = cacheFallback.timestamp;
       renderizarTudo(cacheFallback.timestamp, true);
-      statusFeedback.textContent = "Sem nova resposta da rede agora — exibindo última leitura salva.";
-      statusFeedback.classList.remove("hidden");
+      mostrarAviso("Sem nova resposta da rede agora — exibindo a última leitura salva.");
     } else {
-      statusFeedback.textContent = "Não foi possível carregar os dados agora. Verifique sua conexão e tente novamente.";
-      statusFeedback.classList.remove("hidden");
-      document.getElementById("ultima-atualizacao").textContent = "Falha";
+      mostrarAviso("Não foi possível carregar os dados agora. Verifique sua conexão e tente novamente.");
+      $("ultima-atualizacao").textContent = "Falha";
     }
+  } finally {
+    carregandoAr = false;
+    definirCarregando(false);
   }
 }
 
-function renderizarRanking() {
-  const ordenado = Object.values(leiturasPorMunicipio).sort((a, b) => b.pm25 - a.pm25);
-  const top3 = ordenado.slice(0, 3);
+/* ---------- Renderização ---------- */
 
-  if (top3.length === 0) {
+function renderizarPanorama() {
+  const barra = $("panorama-barra");
+  const legenda = $("panorama-legenda");
+  const resumo = $("panorama-resumo");
+  const lista = Object.values(leiturasPorMunicipio);
+
+  if (lista.length === 0) {
+    barra.innerHTML = "";
+    legenda.innerHTML = `<span class="timestamp">Sem dados para o panorama.</span>`;
+    resumo.textContent = "";
+    return;
+  }
+
+  const contagem = { bom: 0, moderado: 0, ruim: 0, pessimo: 0, critico: 0 };
+  lista.forEach((d) => {
+    contagem[d.classificacao.corDot]++;
+  });
+
+  barra.innerHTML = Object.keys(contagem)
+    .filter((k) => contagem[k] > 0)
+    .map(
+      (k) =>
+        `<span style="flex-grow:${contagem[k]};flex-basis:0;background:${CORES_CLASSE[k]}" title="${ROTULOS_CLASSE[k]}: ${contagem[k]}"></span>`
+    )
+    .join("");
+
+  legenda.innerHTML = Object.keys(contagem)
+    .map((k) => `<span><span class="dot ${k}"></span>${ROTULOS_CLASSE[k]}: <b>${contagem[k]}</b></span>`)
+    .join("");
+
+  const media = lista.reduce((s, d) => s + d.pm25, 0) / lista.length;
+  const maior = lista.reduce((a, b) => (b.pm25 > a.pm25 ? b : a));
+  const acimaBom = lista.length - contagem.bom;
+  resumo.textContent =
+    `Média estadual de PM2.5: ${media.toFixed(1)} µg/m³ • ` +
+    `${acimaBom} de ${lista.length} municípios acima da faixa "Bom" • ` +
+    `Maior valor: ${maior.nome} (${maior.pm25} µg/m³).`;
+}
+
+function renderizarRanking() {
+  const top = Object.values(leiturasPorMunicipio)
+    .sort((a, b) => b.pm25 - a.pm25)
+    .slice(0, 5);
+
+  if (top.length === 0) {
     rankingLista.innerHTML = `<span class="timestamp">Sem dados para o ranking.</span>`;
     return;
   }
 
-  rankingLista.innerHTML = top3
+  rankingLista.innerHTML = top
     .map(
       (item, pos) => `
-      <button type="button" class="ranking-item" data-municipio="${item.nome}">
+      <button type="button" class="ranking-item" data-municipio="${escaparHtml(item.nome)}">
         <span class="ranking-cidade">
-          <span>#${pos + 1}</span>
+          <span class="ranking-pos">#${pos + 1}</span>
           <span class="dot ${item.classificacao.corDot}"></span>
-          <span>${item.nome}</span>
+          <span>${escaparHtml(item.nome)}</span>
         </span>
         <span class="ranking-valor">${item.pm25} µg/m³</span>
-      </button>
-    `
+      </button>`
     )
     .join("");
-
-  rankingLista.querySelectorAll(".ranking-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selecionarMunicipio(btn.dataset.municipio);
-      painelPrincipal.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
-  });
 }
 
 function renderizarPainelPrincipal() {
   const dado = leiturasPorMunicipio[municipioSelecionadoNome];
-  if (!dado) return;
-
-  painelPrincipal.className = `status-card ${dado.classificacao.classe}`;
-  document.getElementById("subtitulo-municipio").textContent = `${dado.nome.toUpperCase()} • AMAZONAS`;
-  document.getElementById("nivel-titulo").textContent = dado.classificacao.titulo;
-  document.getElementById("nivel-resumo-simples").textContent = dado.classificacao.resumoSimples;
-  document.getElementById("valor-pm25").textContent = dado.pm25;
-  document.getElementById("nivel-descricao").textContent = dado.classificacao.descricao;
-
-  const ponteiro = document.getElementById("escala-ponteiro");
-  if (ponteiro) {
-    ponteiro.style.left = `${calcularPosicaoEscalaPercentual(dado.pm25)}%`;
+  if (!dado) {
+    atualizarResumoFocos();
+    atualizarMapaMunicipioEFocos();
+    return;
   }
 
-  document.getElementById("detalhe-pm25").textContent = `${dado.pm25} µg/m³`;
-  document.getElementById("detalhe-pm10").textContent = `${dado.pm10} µg/m³`;
-  document.getElementById("detalhe-co").textContent = `${dado.co} µg/m³`;
-  document.getElementById("detalhe-tendencia").textContent = dado.tendencia;
+  const emCarga = painelPrincipal.classList.contains("is-loading");
+  painelPrincipal.className = `status-card ${dado.classificacao.classe}${emCarga ? " is-loading" : ""}`;
 
-  const { explicaPm25, explicaPm10, explicaCo } = descreverMetricasSimples(
-    dado.pm25,
-    dado.pm10,
-    dado.co
-  );
-  document.getElementById("explica-pm25").textContent = explicaPm25;
-  document.getElementById("explica-pm10").textContent = explicaPm10;
-  document.getElementById("explica-co").textContent = explicaCo;
+  $("subtitulo-municipio").textContent = `${dado.nome.toUpperCase()} • AMAZONAS`;
+  $("nivel-titulo").textContent = dado.classificacao.titulo;
+  $("nivel-resumo-simples").textContent = dado.classificacao.resumoSimples;
+  $("valor-pm25").textContent = dado.pm25;
+  $("nivel-descricao").textContent = dado.classificacao.descricao;
+
+  const ponteiro = $("escala-ponteiro");
+  if (ponteiro) ponteiro.style.left = `${calcularPosicaoEscalaPercentual(dado.pm25)}%`;
+
+  $("detalhe-pm25").textContent = `${dado.pm25} µg/m³`;
+  $("detalhe-pm10").textContent = `${dado.pm10} µg/m³`;
+  $("detalhe-co").textContent = `${dado.co} µg/m³`;
+  $("detalhe-tendencia").textContent = dado.tendencia;
+
+  const { explicaPm25, explicaPm10, explicaCo } = descreverMetricasSimples(dado.pm25, dado.pm10, dado.co);
+  $("explica-pm25").textContent = explicaPm25;
+  $("explica-pm10").textContent = explicaPm10;
+  $("explica-co").textContent = explicaCo;
 
   atualizarResumoFocos();
   atualizarMapaMunicipioEFocos();
@@ -824,42 +1050,121 @@ function renderizarCuidados(classificacaoAtual) {
   if (!dado) return;
 
   const lista = dado.cuidados[perfilAtivo] || [];
-  document.getElementById("lista-cuidados").innerHTML =
-    `<ul>${lista.map((item) => `<li>${item}</li>`).join("")}</ul>`;
+  $("lista-cuidados").innerHTML = `<ul>${lista.map((item) => `<li>${escaparHtml(item)}</li>`).join("")}</ul>`;
 }
 
 function renderizarTudo(timestamp, veioDoCache) {
   const hora = new Date(timestamp).toLocaleTimeString("pt-BR", {
     hour: "2-digit",
-    minute: "2-digit"
+    minute: "2-digit",
+    timeZone: "America/Manaus"
   });
-  const sufixo = veioDoCache ? " (cache)" : "";
-  document.getElementById("ultima-atualizacao").textContent = `${hora}${sufixo}`;
+  $("ultima-atualizacao").textContent = `Atualizado às ${hora}${veioDoCache ? " (cache)" : ""}`;
 
+  renderizarPanorama();
   renderizarRanking();
   renderizarPainelPrincipal();
 }
 
-// Eventos
+/* ---------- Boletim (WhatsApp / copiar) ---------- */
+
+function montarBoletim() {
+  const dado = leiturasPorMunicipio[municipioSelecionadoNome];
+  if (!dado) return null;
+
+  const munObj = obterMunicipio(municipioSelecionadoNome);
+  const { dentroDoRaio } = obterEstatisticasFocos(munObj);
+  const linhaFocos =
+    focosStatus === "ok" ? `🔥 *Focos de calor (${RAIO_FOCO_KM} km):* ${dentroDoRaio}\n` : "";
+
+  return (
+    `🚨 *Alerta Qualidade do Ar — ${dado.nome}/AM*\n` +
+    `📊 *Status:* ${dado.classificacao.titulo} (${dado.classificacao.resumoSimples})\n` +
+    `🌫️ *Fumaça fina (PM2.5):* ${dado.pm25} µg/m³\n` +
+    `📈 *Tendência (6h):* ${dado.tendencia}\n` +
+    linhaFocos +
+    `\n💡 *O que fazer:* ${dado.classificacao.cuidados.geral[0]}\n\n` +
+    `Dados de modelo atmosférico (CAMS/Open-Meteo). Acompanhe no Alerta Fumaça AM: ${location.href.split("#")[0]}`
+  );
+}
+
+function compartilharWhatsapp() {
+  const texto = montarBoletim();
+  if (!texto) return;
+  window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+}
+
+async function copiarBoletim() {
+  const texto = montarBoletim();
+  if (!texto) return;
+
+  try {
+    await navigator.clipboard.writeText(texto);
+    mostrarAviso("Boletim copiado para a área de transferência.", "info", 3500);
+  } catch {
+    mostrarAviso("Não foi possível copiar automaticamente neste navegador.", "erro", 5000);
+  }
+}
+
+/* ---------- Eventos ---------- */
+
 inputBusca.addEventListener("input", atualizarSugestoesBusca);
 inputBusca.addEventListener("focus", atualizarSugestoesBusca);
 
+inputBusca.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    fecharSugestoes();
+  } else if (e.key === "Enter") {
+    const primeiro = listaSugestoes.querySelector(".sugestao-item[data-nome]");
+    if (primeiro) {
+      e.preventDefault();
+      escolherDaBusca(primeiro.dataset.nome);
+    }
+  } else if (e.key === "ArrowDown") {
+    const primeiro = listaSugestoes.querySelector(".sugestao-item[data-nome]");
+    if (primeiro) {
+      e.preventDefault();
+      primeiro.focus();
+    }
+  }
+});
+
+listaSugestoes.addEventListener("click", (e) => {
+  const btn = e.target.closest(".sugestao-item[data-nome]");
+  if (btn) escolherDaBusca(btn.dataset.nome);
+});
+
+listaSugestoes.addEventListener("keydown", (e) => {
+  const itens = [...listaSugestoes.querySelectorAll(".sugestao-item[data-nome]")];
+  const idx = itens.indexOf(document.activeElement);
+  if (idx === -1) return;
+
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    (itens[idx + 1] || itens[0]).focus();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    if (idx === 0) inputBusca.focus();
+    else itens[idx - 1].focus();
+  } else if (e.key === "Escape") {
+    fecharSugestoes();
+    inputBusca.focus();
+  }
+});
+
 btnLimparBusca.addEventListener("click", () => {
   inputBusca.value = "";
-  listaSugestoes.classList.add("hidden");
+  fecharSugestoes();
   btnLimparBusca.classList.add("hidden");
   inputBusca.focus();
 });
 
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".search-wrapper")) {
-    listaSugestoes.classList.add("hidden");
-  }
+  if (!e.target.closest(".search-wrapper")) fecharSugestoes();
 });
 
 selectMunicipio.addEventListener("change", (e) => {
-  if (!e.target.value) return;
-  selecionarMunicipio(e.target.value);
+  if (e.target.value) selecionarMunicipio(e.target.value);
 });
 
 btnAtualizar.addEventListener("click", () => {
@@ -868,40 +1173,50 @@ btnAtualizar.addEventListener("click", () => {
   carregarClimaEVentoLotes();
 });
 
+btnLocalizar.addEventListener("click", usarLocalizacao);
+
+rankingLista.addEventListener("click", (e) => {
+  const btn = e.target.closest(".ranking-item");
+  if (!btn) return;
+  selecionarMunicipio(btn.dataset.municipio);
+  painelPrincipal.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      b.classList.remove("active");
+      b.setAttribute("aria-selected", "false");
+    });
     btn.classList.add("active");
+    btn.setAttribute("aria-selected", "true");
     perfilAtivo = btn.dataset.perfil;
     renderizarCuidados();
   });
 });
 
-btnWhatsapp.addEventListener("click", () => {
-  const dado = leiturasPorMunicipio[municipioSelecionadoNome];
-  if (!dado) return;
+btnWhatsapp.addEventListener("click", compartilharWhatsapp);
+btnCopiar.addEventListener("click", copiarBoletim);
 
-  const munObj = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome);
-  const { dentroDoRaio } = obterEstatisticasFocos(munObj);
-  const linhaFocos =
-    focosAtivosAM && focosAtivosAM.length > 0
-      ? `🔥 *Queimadas (100 km):* ${dentroDoRaio}\n`
-      : "";
+// Atualização automática a cada 15 min e ao voltar para a aba
+setInterval(() => {
+  if (document.visibilityState === "visible") {
+    carregarTodosMunicipios(true);
+    carregarFocosFirms();
+    carregarClimaEVentoLotes();
+  }
+}, AUTO_REFRESH_MS);
 
-  const recomendacaoPrincipal = dado.classificacao.cuidados.geral[0];
-  const texto =
-    `🚨 *Alerta Qualidade do Ar — ${dado.nome}/AM*\n` +
-    `📊 *Status:* ${dado.classificacao.titulo} (${dado.classificacao.resumoSimples})\n` +
-    `🌫️ *Fumaça fina (PM2.5):* ${dado.pm25} µg/m³\n` +
-    `📈 *Tendência (6h):* ${dado.tendencia}\n` +
-    linhaFocos +
-    `\n💡 *O que fazer:* ${recomendacaoPrincipal}\n\n` +
-    `Acompanhe em tempo real no Alerta Fumaça AM.`;
-
-  window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && ultimaAtualizacaoTs && Date.now() - ultimaAtualizacaoTs > CACHE_TTL_MS) {
+    carregarTodosMunicipios(true);
+    carregarFocosFirms();
+    carregarClimaEVentoLotes();
+  }
 });
 
-// Inicialização
+/* ---------- Inicialização ---------- */
+
 inicializarMapa();
 popularSelect();
 carregarTodosMunicipios(false);
