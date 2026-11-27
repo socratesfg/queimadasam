@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Alerta Fumaça AM — Monitor de Qualidade do Ar</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
@@ -14,7 +14,7 @@
         <span class="badge-live">AO VIVO</span>
         <h1>Alerta Fumaça AM</h1>
       </div>
-      <p class="subtitle">Monitoramento de fumaça e qualidade do ar nos municípios do Amazonas</p>
+      <p class="subtitle">Qualidade do ar e fumaça nos 62 municípios do Amazonas</p>
     </div>
   </header>
 
@@ -22,11 +22,18 @@
     <!-- Seletor e Busca de Município -->
     <section class="selector-card">
       <div class="filtro-topo">
-        <label for="busca-municipio">Filtrar município:</label>
-        <input id="busca-municipio" type="search" placeholder="Ex.: Humaitá, Tefé, Manaus...">
+        <label for="busca-municipio">Buscar município:</label>
+        <input
+          id="busca-municipio"
+          type="search"
+          list="lista-municipios-am"
+          autocomplete="off"
+          placeholder="Digite o nome (ex.: Manaus, Humaitá, Tefé)..."
+        >
+        <datalist id="lista-municipios-am"></datalist>
       </div>
 
-      <label for="municipio-select">Município em destaque:</label>
+      <label for="municipio-select">Ou escolha na lista:</label>
       <div class="select-row">
         <select id="municipio-select" aria-label="Selecione o município do Amazonas"></select>
         <button id="btn-atualizar" type="button" title="Atualizar todos os municípios">Atualizar</button>
@@ -37,8 +44,8 @@
     <!-- Ranking das cidades mais afetadas -->
     <section class="ranking-card">
       <div class="ranking-header">
-        <h3>Maior concentração de PM2.5 agora</h3>
-        <span class="ranking-hint">Toque para inspecionar</span>
+        <h3>Maior PM2.5 agora</h3>
+        <span class="ranking-hint">Deslize ou toque para abrir</span>
       </div>
       <div id="ranking-lista" class="ranking-lista">
         <span class="timestamp">Calculando ranking...</span>
@@ -51,13 +58,13 @@
     <!-- Card Principal do Semáforo -->
     <section id="painel-principal" class="status-card nivel-bom">
       <div class="status-header">
-        <div>
+        <div class="status-titulo-wrap">
           <span class="label-pequeno">SITUAÇÃO ATUAL DO AR</span>
           <h2 id="nivel-titulo">--</h2>
         </div>
         <div class="pm-destaque">
           <span id="valor-pm25">--</span>
-          <small>µg/m³ (PM2.5)</small>
+          <small>µg/m³ PM2.5</small>
         </div>
       </div>
 
@@ -77,7 +84,7 @@
           <strong id="detalhe-co">-- µg/m³</strong>
         </div>
         <div class="metrica-item">
-          <span class="metrica-label">Tendência (Próximas 6h)</span>
+          <span class="metrica-label">Tendência (6h)</span>
           <strong id="detalhe-tendencia">--</strong>
         </div>
       </div>
@@ -85,7 +92,7 @@
       <p id="resumo-focos" class="focos-info">Focos de calor (NASA FIRMS): configure sua MAP_KEY no app.js para exibir focos próximos.</p>
 
       <button id="btn-whatsapp" class="btn-whatsapp" type="button">
-        Compartilhar Alerta no WhatsApp
+        Compartilhar no WhatsApp
       </button>
     </section>
 
@@ -93,8 +100,8 @@
     <section class="mapa-section">
       <div class="mapa-header">
         <div>
-          <h3>Mapa de Focos de Calor e Intensidade</h3>
-          <p class="mapa-sub">Círculo tracejado indica raio de 100 km • Cores refletem potência térmica (FRP)</p>
+          <h3>Mapa de Focos e Clima</h3>
+          <p class="mapa-sub">Círculo tracejado = 100 km • Cores = FRP / temperatura</p>
         </div>
       </div>
       <div id="mapa-focos" class="mapa-container" aria-label="Mapa de focos de queimadas"></div>
@@ -107,9 +114,9 @@
 
     <!-- Guia de Cuidados por Perfil -->
     <section class="cuidados-section">
-      <h3>Cuidados Recomendados Hoje</h3>
+      <h3>Cuidados Recomendados</h3>
       <div class="tabs-perfil" role="tablist">
-        <button class="tab-btn active" data-perfil="geral" type="button">População Geral</button>
+        <button class="tab-btn active" data-perfil="geral" type="button">Geral</button>
         <button class="tab-btn" data-perfil="sensiveis" type="button">Crianças e Idosos</button>
         <button class="tab-btn" data-perfil="respiratorio" type="button">Asma / Rinite</button>
         <button class="tab-btn" data-perfil="externo" type="button">Trabalho na Rua</button>
@@ -119,20 +126,20 @@
 
     <!-- Legenda da Escala -->
     <section class="escala-section">
-      <h3>Entenda os Níveis (Base OMS / CONAMA)</h3>
+      <h3>Escala de Referência (PM2.5)</h3>
       <div class="escala-lista">
-        <div class="escala-item"><span class="dot bom"></span><strong>Bom (0–15 µg/m³):</strong> Ar limpo, sem restrições.</div>
-        <div class="escala-item"><span class="dot moderado"></span><strong>Moderado (15–35 µg/m³):</strong> Atenção para pessoas muito sensíveis.</div>
-        <div class="escala-item"><span class="dot ruim"></span><strong>Ruim (35–55 µg/m³):</strong> Fumaça perceptível; reduza esforço ao ar livre.</div>
-        <div class="escala-item"><span class="dot pessimo"></span><strong>Péssimo (55–150 µg/m³):</strong> Risco à saúde; use máscara PFF2/N95 fora de casa.</div>
-        <div class="escala-item"><span class="dot critico"></span><strong>Crítico (&gt;150 µg/m³):</strong> Emergência ambiental; evite sair de casa.</div>
+        <div class="escala-item"><span class="dot bom"></span><span><strong>Bom (0–15 µg/m³):</strong> Ar limpo, sem restrições.</span></div>
+        <div class="escala-item"><span class="dot moderado"></span><span><strong>Moderado (15–35 µg/m³):</strong> Atenção para sensíveis.</span></div>
+        <div class="escala-item"><span class="dot ruim"></span><span><strong>Ruim (35–55 µg/m³):</strong> Reduza esforço ao ar livre.</span></div>
+        <div class="escala-item"><span class="dot pessimo"></span><span><strong>Péssimo (55–150 µg/m³):</strong> Use máscara PFF2/N95 fora de casa.</span></div>
+        <div class="escala-item"><span class="dot critico"></span><span><strong>Crítico (&gt;150 µg/m³):</strong> Emergência; evite sair de casa.</span></div>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="container">
-      <p>Dados atmosféricos via Open-Meteo (Copernicus CAMS) e focos via NASA FIRMS. Em caso de falta de ar intensa, procure a UBS ou SPA/UPA mais próxima.</p>
+      <p>Dados: Open-Meteo e NASA FIRMS. Em caso de falta de ar intensa, procure uma UBS ou SPA/UPA.</p>
     </div>
   </footer>
 

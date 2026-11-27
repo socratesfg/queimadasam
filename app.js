@@ -69,10 +69,11 @@ const FIRMS_BBOX_AM = "-73.8,-9.9,-56.0,2.3"; // oeste,sul,leste,norte
 const RAIO_FOCO_KM = 100;
 const TAMANHO_LOTE = 20;
 
-const CACHE_KEY = "alerta_fumaca_am_cache_v8";
+const CACHE_KEY = "alerta_fumaca_am_cache_v9";
 const CACHE_TTL_MS = 15 * 60 * 1000;
 
 const inputBusca = document.getElementById("busca-municipio");
+const datalistMunicipios = document.getElementById("lista-municipios-am");
 const selectMunicipio = document.getElementById("municipio-select");
 const btnAtualizar = document.getElementById("btn-atualizar");
 const btnWhatsapp = document.getElementById("btn-whatsapp");
@@ -93,8 +94,16 @@ let camadaCalorClima = null;
 let marcadorMunicipio = null;
 let circuloRaio = null;
 
+function popularDatalist() {
+  if (!datalistMunicipios) return;
+  datalistMunicipios.innerHTML = MUNICIPIOS_AM
+    .map((m) => `<option value="${m.nome}"></option>`)
+    .join("");
+}
+
 function inicializarMapa() {
-  if (typeof L === "undefined" || mapaLeaflet) return;
+  const elMapa = document.getElementById("mapa-focos");
+  if (typeof L === "undefined" || !elMapa || mapaLeaflet) return;
 
   const inicial = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome) || MUNICIPIOS_AM[0];
   mapaLeaflet = L.map("mapa-focos", { zoomControl: true }).setView([inicial.lat, inicial.lon], 7);
@@ -111,9 +120,12 @@ function inicializarMapa() {
   camadaFocos = L.layerGroup().addTo(mapaLeaflet);
   atualizarMapaMunicipioEFocos();
 
-  setTimeout(() => {
-    if (mapaLeaflet) mapaLeaflet.invalidateSize();
-  }, 200);
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      if (mapaLeaflet) mapaLeaflet.invalidateSize();
+    });
+    ro.observe(elMapa);
+  }
 }
 
 function corPorTemperatura(tempC) {
@@ -141,7 +153,7 @@ function atualizarMapaMunicipioEFocos() {
   const munObj = MUNICIPIOS_AM.find((m) => m.nome === municipioSelecionadoNome);
   if (!munObj) return;
 
-  mapaLeaflet.setView([munObj.lat, munObj.lon], 7);
+  mapaLeaflet.panTo([munObj.lat, munObj.lon]);
   mapaLeaflet.invalidateSize();
 
   if (marcadorMunicipio) mapaLeaflet.removeLayer(marcadorMunicipio);
@@ -396,9 +408,9 @@ function calcularTendencia(pmAtual, hourlySlice) {
   const pmFuturo = hourlySlice[6] ?? pmAtual;
   const diferenca = pmFuturo - pmAtual;
 
-  if (diferenca > 5) return `Piora esperada (+${diferenca.toFixed(0)} µg/m³)`;
-  if (diferenca < -5) return `Melhora esperada (${diferenca.toFixed(0)} µg/m³)`;
-  return "Estável nas próximas 6h";
+  if (diferenca > 5) return `Piora (+${diferenca.toFixed(0)} µg/m³)`;
+  if (diferenca < -5) return `Melhora (${diferenca.toFixed(0)} µg/m³)`;
+  return "Estável (6h)";
 }
 
 function distanciaKm(lat1, lon1, lat2, lon2) {
@@ -534,18 +546,18 @@ function atualizarResumoFocos() {
 
   const clima = climaPorMunicipio[munObj.nome];
   const trechoClima = clima
-    ? ` • Temp: ${clima.temp.toFixed(1)}°C, vento ${clima.vento.toFixed(0)} km/h (${grauParaDirecao(clima.dirVento)})`
+    ? ` • ${clima.temp.toFixed(1)}°C, vento ${clima.vento.toFixed(0)} km/h (${grauParaDirecao(clima.dirVento)})`
     : "";
 
   if (focosAtivosAM === null) {
     elResumo.textContent =
-      `Focos de calor (NASA FIRMS): adicione sua MAP_KEY no app.js para ver focos de queimada${trechoClima}.`;
+      `Focos FIRMS: adicione sua MAP_KEY no app.js${trechoClima}.`;
     return;
   }
 
   if (focosAtivosAM.length === 0) {
     elResumo.textContent =
-      `Focos de calor em até ${RAIO_FOCO_KM} km de ${munObj.nome}: sem focos recentes${trechoClima}.`;
+      `Focos em ${RAIO_FOCO_KM} km de ${munObj.nome}: nenhum recente${trechoClima}.`;
     return;
   }
 
@@ -554,8 +566,8 @@ function atualizarResumoFocos() {
   const frpTexto = dentroDoRaio > 0 ? ` • FRP: ${frpTotal.toFixed(0)} MW` : "";
 
   elResumo.textContent =
-    `Focos ativos em até ${RAIO_FOCO_KM} km de ${munObj.nome}: ${dentroDoRaio} ` +
-    `(mais próximo a ~${distTexto})${frpTexto}${trechoClima}.`;
+    `Focos em ${RAIO_FOCO_KM} km de ${munObj.nome}: ${dentroDoRaio} ` +
+    `(mais perto ~${distTexto})${frpTexto}${trechoClima}.`;
 }
 
 function lerCache(ignorarExpiracao = false) {
@@ -751,8 +763,17 @@ function renderizarTudo(timestamp, veioDoCache) {
 
 // Eventos
 inputBusca.addEventListener("input", (e) => {
-  popularSelect(e.target.value);
-  if (selectMunicipio.value) {
+  const val = e.target.value;
+  popularSelect(val);
+
+  const matchExato = MUNICIPIOS_AM.find(
+    (m) => m.nome.toLowerCase() === val.trim().toLowerCase()
+  );
+  if (matchExato) {
+    municipioSelecionadoNome = matchExato.nome;
+    selectMunicipio.value = municipioSelecionadoNome;
+    renderizarPainelPrincipal();
+  } else if (selectMunicipio.value) {
     municipioSelecionadoNome = selectMunicipio.value;
     renderizarPainelPrincipal();
   }
@@ -805,6 +826,7 @@ btnWhatsapp.addEventListener("click", () => {
 });
 
 // Inicialização
+popularDatalist();
 inicializarMapa();
 popularSelect();
 carregarTodosMunicipios(false);

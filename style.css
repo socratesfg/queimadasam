@@ -4,7 +4,7 @@
   --surface-light: #334155;
   --text: #f8fafc;
   --text-muted: #94a3b8;
-  --border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.09);
 
   --cor-bom: #10b981;
   --cor-moderado: #f59e0b;
@@ -28,9 +28,10 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.45;
   min-height: 100vh;
   overflow-x: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 16px);
 }
 
 button,
@@ -44,35 +45,35 @@ input {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 0 14px;
+  padding: 0 12px;
 }
 
-/* Header */
+/* Header compacto no celular */
 .topbar {
   background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
   border-bottom: 1px solid var(--border);
-  padding: 18px 0;
+  padding: 14px 0;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 4px;
+  gap: 8px;
+  margin-bottom: 2px;
 }
 
 .brand h1 {
-  font-size: clamp(1.25rem, 4.5vw, 1.45rem);
+  font-size: 1.2rem;
   font-weight: 700;
 }
 
 .badge-live {
-  background: rgba(239, 68, 68, 0.18);
+  background: rgba(239, 68, 68, 0.2);
   color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  font-size: 0.68rem;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  font-size: 0.65rem;
   font-weight: 700;
-  padding: 3px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   letter-spacing: 0.5px;
   flex-shrink: 0;
@@ -80,14 +81,14 @@ input {
 
 .subtitle {
   color: var(--text-muted);
-  font-size: 0.88rem;
+  font-size: 0.82rem;
 }
 
 main {
-  padding: 16px 14px 36px;
+  padding: 12px 12px 28px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 /* Seletor e Busca */
@@ -95,21 +96,21 @@ main {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .filtro-topo {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 5px;
+  margin-bottom: 2px;
 }
 
 .selector-card label {
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -119,8 +120,8 @@ input[type="search"] {
   color: var(--text);
   border: 1px solid var(--surface-light);
   border-radius: 10px;
-  padding: 11px 14px;
-  font-size: 1rem;
+  padding: 10px 12px;
+  font-size: 16px; /* Evita auto-zoom no iOS */
   min-height: 44px;
   outline: none;
   width: 100%;
@@ -143,9 +144,9 @@ select {
   color: var(--text);
   border: 1px solid var(--surface-light);
   border-radius: 10px;
-  padding: 11px 12px;
-  font-size: 1rem;
-  min-height: 46px;
+  padding: 10px 10px;
+  font-size: 16px; /* Evita auto-zoom no iOS */
+  min-height: 44px;
   outline: none;
 }
 
@@ -158,90 +159,97 @@ select:focus {
   color: var(--text);
   border: none;
   border-radius: 10px;
-  padding: 0 16px;
-  min-height: 46px;
-  font-size: 0.9rem;
+  padding: 0 14px;
+  min-height: 44px;
+  font-size: 0.86rem;
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
-  transition: opacity 0.2s, transform 0.1s;
 }
 
 #btn-atualizar:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
   opacity: 0.85;
 }
 
 .timestamp {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--text-muted);
 }
 
-/* Ranking */
+/* Ranking — faixa horizontal no celular para economizar altura */
 .ranking-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px;
+  padding: 12px;
 }
 
 .ranking-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .ranking-header h3 {
-  font-size: 0.98rem;
+  font-size: 0.94rem;
 }
 
 .ranking-hint {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
 .ranking-lista {
   display: flex;
-  flex-direction: column;
   gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ranking-lista::-webkit-scrollbar {
+  display: none;
 }
 
 .ranking-item {
-  width: 100%;
-  min-height: 46px;
-  background: rgba(15, 23, 42, 0.55);
+  min-width: 148px;
+  flex-shrink: 0;
+  background: rgba(15, 23, 42, 0.65);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   color: var(--text);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
   cursor: pointer;
   text-align: left;
-  font-size: 0.92rem;
-  transition: border-color 0.2s, transform 0.1s;
 }
 
 .ranking-item:active {
-  transform: scale(0.99);
   border-color: #38bdf8;
+  transform: scale(0.98);
 }
 
 .ranking-cidade {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-weight: 600;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ranking-valor {
   font-weight: 700;
-  font-size: 0.9rem;
-  white-space: nowrap;
+  font-size: 0.82rem;
+  color: #e2e8f0;
 }
 
 /* Feedback / Erro */
@@ -249,10 +257,10 @@ select:focus {
   background: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.4);
   color: #fca5a5;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 12px;
   text-align: center;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
 }
 
 .hidden {
@@ -262,14 +270,13 @@ select:focus {
 /* Card Principal do Semáforo */
 .status-card {
   background: var(--surface);
-  border-radius: 16px;
-  padding: 16px;
-  border-left: 6px solid var(--cor-bom);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+  border-radius: 14px;
+  padding: 14px;
+  border-left: 5px solid var(--cor-bom);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  transition: border-color 0.3s ease;
+  gap: 12px;
 }
 
 .status-card.nivel-bom { border-left-color: var(--cor-bom); }
@@ -282,19 +289,24 @@ select:focus {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  flex-wrap: wrap;
   gap: 10px;
 }
 
+.status-titulo-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
 .label-pequeno {
-  font-size: 0.72rem;
-  letter-spacing: 0.8px;
+  font-size: 0.68rem;
+  letter-spacing: 0.7px;
   color: var(--text-muted);
   font-weight: 700;
 }
 
 #nivel-titulo {
-  font-size: clamp(1.35rem, 5vw, 1.65rem);
+  font-size: 1.3rem;
+  line-height: 1.2;
   margin-top: 2px;
 }
 
@@ -305,27 +317,28 @@ select:focus {
 .nivel-critico #nivel-titulo { color: #c084fc; }
 
 .pm-destaque {
-  background: rgba(15, 23, 42, 0.65);
-  padding: 10px 14px;
-  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  padding: 8px 11px;
+  border-radius: 10px;
   text-align: right;
   border: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .pm-destaque span {
   display: block;
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   font-weight: 800;
   line-height: 1.1;
 }
 
 .pm-destaque small {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   color: var(--text-muted);
 }
 
 .status-desc {
-  font-size: 0.94rem;
+  font-size: 0.88rem;
   color: #e2e8f0;
 }
 
@@ -336,30 +349,31 @@ select:focus {
 }
 
 .metrica-item {
-  background: rgba(15, 23, 42, 0.55);
-  padding: 11px 12px;
+  background: rgba(15, 23, 42, 0.58);
+  padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid var(--border);
 }
 
 .metrica-label {
   display: block;
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   color: var(--text-muted);
-  margin-bottom: 3px;
+  margin-bottom: 2px;
 }
 
 .metrica-item strong {
-  font-size: 0.94rem;
-  word-break: break-word;
+  font-size: 0.88rem;
+  display: block;
+  line-height: 1.25;
 }
 
 .focos-info {
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.48);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 10px 12px;
-  font-size: 0.82rem;
+  padding: 9px 11px;
+  font-size: 0.79rem;
   color: #cbd5e1;
 }
 
@@ -367,14 +381,13 @@ select:focus {
   background: #22c55e;
   color: #052e16;
   border: none;
-  border-radius: 12px;
-  padding: 14px 16px;
-  min-height: 48px;
-  font-size: 0.95rem;
+  border-radius: 11px;
+  padding: 12px 14px;
+  min-height: 46px;
+  font-size: 0.92rem;
   font-weight: 700;
   cursor: pointer;
   width: 100%;
-  transition: transform 0.1s, background 0.2s;
 }
 
 .btn-whatsapp:active {
@@ -383,36 +396,36 @@ select:focus {
   color: #ffffff;
 }
 
-/* Mapa */
+/* Mapa e Seções */
 .mapa-section,
 .cuidados-section,
 .escala-section {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px;
+  padding: 12px;
 }
 
 .mapa-header {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .mapa-header h3,
 .cuidados-section h3,
 .escala-section h3 {
-  font-size: 1rem;
-  margin-bottom: 3px;
+  font-size: 0.96rem;
+  margin-bottom: 2px;
 }
 
 .mapa-sub {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--text-muted);
 }
 
 .mapa-container {
   width: 100%;
-  height: 255px;
-  border-radius: 12px;
+  height: 230px;
+  border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--surface-light);
   background: #0b1120;
@@ -422,21 +435,21 @@ select:focus {
 .mapa-legenda {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  margin-top: 10px;
-  font-size: 0.76rem;
+  gap: 8px 12px;
+  margin-top: 8px;
+  font-size: 0.73rem;
   color: var(--text-muted);
 }
 
 .mapa-legenda span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .foco-dot {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
@@ -446,16 +459,20 @@ select:focus {
 .frp-medio { background: #f97316; }
 .frp-alto { background: #ef4444; }
 
-/* Cuidados — abas roláveis no celular */
+/* Cuidados */
 .tabs-perfil {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-bottom: 10px;
+  margin-top: 6px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+
+.tabs-perfil::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-btn {
@@ -463,9 +480,9 @@ select:focus {
   color: var(--text-muted);
   border: 1px solid var(--surface-light);
   border-radius: 999px;
-  padding: 9px 14px;
-  min-height: 40px;
-  font-size: 0.82rem;
+  padding: 8px 12px;
+  min-height: 38px;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -479,11 +496,11 @@ select:focus {
 }
 
 .cuidados-box ul {
-  padding-left: 18px;
+  padding-left: 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 0.9rem;
+  gap: 7px;
+  font-size: 0.86rem;
   color: #e2e8f0;
 }
 
@@ -491,10 +508,10 @@ select:focus {
 .escala-lista {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 0.84rem;
+  gap: 7px;
+  font-size: 0.8rem;
   color: var(--text-muted);
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .escala-item {
@@ -504,8 +521,8 @@ select:focus {
 }
 
 .dot {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
   margin-top: 4px;
@@ -519,12 +536,13 @@ select:focus {
 
 .footer {
   border-top: 1px solid var(--border);
-  padding: 16px 0;
+  padding: 14px 0;
   text-align: center;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--text-muted);
 }
 
+/* Telas maiores (tablets e desktop) */
 @media (min-width: 600px) {
   .container,
   main {
@@ -532,10 +550,18 @@ select:focus {
     padding-right: 16px;
   }
 
+  .topbar {
+    padding: 18px 0;
+  }
+
+  .brand h1 {
+    font-size: 1.4rem;
+  }
+
   main {
-    padding-top: 20px;
-    padding-bottom: 40px;
-    gap: 18px;
+    padding-top: 18px;
+    padding-bottom: 36px;
+    gap: 16px;
   }
 
   .selector-card,
@@ -543,12 +569,26 @@ select:focus {
   .mapa-section,
   .cuidados-section,
   .escala-section {
-    padding: 18px;
+    padding: 16px;
+  }
+
+  .ranking-lista {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    overflow-x: visible;
+  }
+
+  .ranking-item {
+    min-width: 0;
   }
 
   .status-card {
     padding: 20px;
-    gap: 16px;
+    gap: 14px;
+  }
+
+  #nivel-titulo {
+    font-size: 1.6rem;
   }
 
   .metricas-grid {
@@ -556,7 +596,7 @@ select:focus {
   }
 
   .mapa-container {
-    height: 310px;
+    height: 300px;
   }
 
   .tabs-perfil {
@@ -566,24 +606,5 @@ select:focus {
 
   .tab-btn {
     border-radius: 8px;
-  }
-}
-
-@media (max-width: 390px) {
-  .status-header {
-    flex-direction: column;
-  }
-
-  .pm-destaque {
-    width: 100%;
-    text-align: left;
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .metricas-grid {
-    grid-template-columns: 1fr;
   }
 }
